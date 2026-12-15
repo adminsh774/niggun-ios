@@ -1,0 +1,343 @@
+import SwiftUI
+import WebKit
+import AVFoundation
+import MediaPlayer
+
+@main
+struct NiggunApp: App {
+    init() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
+    var body: some Scene { WindowGroup { ContentView() } }
+}
+
+struct ContentView: View {
+    var body: some View { WebView().ignoresSafeArea() }
+}
+
+// MARK: - YouTube direct resolver (port of Android YtDirect.kt)
+struct YtClient { let name: String; let version: String; let id: Int; let ua: String; let ctx: [String: Any] }
+struct YtStream { let url: String; let ua: String; let client: String }
+
+enum YtDirect {
+    static let builtIn: [YtClient] = [
+        YtClient(name: "VISIONOS", version: "1.02", id: 101,
+                 ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+                 ctx: ["deviceMake": "Apple", "deviceModel": "RealityDevice17,1", "osName": "visionOS", "osVersion": "26.5.23O471"]),
+        YtClient(name: "IOS_PRODUCER", version: "0.147.945", id: 92,
+                 ua: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+                 ctx: ["deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.3.2.22D82"]),
+    ]
+    static var remote: [YtClient]? = nil
+    static var remoteTried = false
+    static var visitor: String? = nil
+
+    static func validId(_ id: String) -> Bool {
+        id.range(of: "^[\\w-]{11}$", options: .regularExpression) != nil
+    }
+
+    static func clients() async -> [YtClient] {
+        if !remoteTried {
+            remoteTried = true
+            if let url = URL(string: "https://play.sh774.uk/api/ytdirect"),
+               let (data, resp) = try? await URLSession.shared.data(from: url),
+               (resp as? HTTPURLResponse)?.statusCode == 200,
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let arr = obj["clients"] as? [[String: Any]], !arr.isEmpty {
+                let parsed: [YtClient] = arr.compactMap { o in
+                    guard let n = o["name"] as? String, let v = o["version"] as? String,
+                          let i = o["id"] as? Int, let ua = o["ua"] as? String else { return nil }
+                    return YtClient(name: n, version: v, id: i, ua: ua, ctx: o["ctx"] as? [String: Any] ?? [:])
+                }
+                if !parsed.isEmpty { remote = parsed }
+            }
+        }
+        return remote ?? builtIn
+    }
+
+    static func resolve(_ id: String, startAt: Int = 0) async -> YtStream? {
+        guard validId(id) else { return nil }
+        let list = await clients()
+        for k in list.indices {
+            let cl = list[(startAt + k) % list.count]
+            if let s = await player(cl, id) { return s }
+        }
+        return nil
+    }
+
+    static func player(_ cl: YtClient, _ id: String) async -> YtStream? {
+        var client = cl.ctx
+        client["clientName"] = cl.name; client["clientVersion"] = cl.version
+        client["hl"] = "en"; client["gl"] = "US"
+        if let v = visitor { client["visitorData"] = v }
+        let body: [String: Any] = ["context": ["client": client], "videoId": id,
+                                   "contentCheckOk": true, "racyCheckOk": true]
+        var req = URLRequest(url: URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")!)
+        req.httpMethod = "POST"
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(cl.ua, forHTTPHeaderField: "User-Agent")
+        req.setValue(String(cl.id), forHTTPHeaderField: "X-YouTube-Client-Name")
+        req.setValue(cl.version, forHTTPHeaderField: "X-YouTube-Client-Version")
+        req.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+        if let v = visitor { req.setValue(v, forHTTPHeaderField: "X-Goog-Visitor-Id") }
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        if let vd = (j["responseContext"] as? [String: Any])?["visitorData"] as? String, !vd.isEmpty { visitor = vd }
+        guard (j["playabilityStatus"] as? [String: Any])?["status"] as? String == "OK",
+              let sd = j["streamingData"] as? [String: Any],
+              let fmts = sd["adaptiveFormats"] as? [[String: Any]] else { return nil }
+        var best: [String: Any]? = nil; var bestScore: Int64 = -1
+        for f in fmts {
+            let mime = f["mimeType"] as? String ?? ""
+            let url = f["url"] as? String ?? ""
+            guard mime.hasPrefix("audio/mp4"), !url.isEmpty, f["drmFamilies"] == nil else { continue }
+            let score = Int64(f["bitrate"] as? Int ?? 0)
+            if score > bestScore { best = f; bestScore = score }
+        }
+        guard let url = best?["url"] as? String else { return nil }
+        return YtStream(url: url, ua: cl.ua, client: cl.name)
+    }
+}
+
+// MARK: - Native player (port of Android NativePlayer.kt)
+final class NativePlayer: NSObject {
+    static let shared = NativePlayer()
+    let player = AVPlayer()
+    var webView: WKWebView?
+    private var owner = ""
+    private var curSeq = 0
+    private var readySent = false
+    private var ytId: String? = nil
+    private var ytClient = 0
+    private var ytRetried = false
+    private var pendingSeek: Double = -1
+    private var timeObserver: Any?
+    private var statusObs: NSKeyValueObservation?
+    private var rateObs: NSKeyValueObservation?
+    private var meta: [String: Any] = [:]
+
+    override init() {
+        super.init()
+        player.automaticallyWaitsToMinimizeStalling = true
+        NotificationCenter.default.addObserver(self, selector: #selector(ended),
+            name: .AVPlayerItemDidPlayToEndTime, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(failed(_:)),
+            name: .AVPlayerItemFailedToPlayToEndTime, object: nil)
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 1, preferredTimescale: 1), queue: .main) { [weak self] _ in
+            guard let self, self.player.rate > 0 else { return }
+            self.emit("pos", self.posMs(), self.durMs())
+            self.updateNowPlaying()
+        }
+        setupRemoteCommands()
+    }
+
+    private func posMs() -> Int64 { Int64(player.currentTime().seconds * 1000) }
+    private func durMs() -> Int64 {
+        guard let d = player.currentItem?.duration.seconds, d.isFinite else { return -1 }
+        return Int64(d * 1000)
+    }
+    func emit(_ type: String, _ a: Int64, _ b: Int64) {
+        guard !owner.isEmpty else { return }
+        let js = "window.__niggunNativeEvent&&window.__niggunNativeEvent('\(owner)',\(curSeq),'\(type)',\(a),\(b))"
+        DispatchQueue.main.async { self.webView?.evaluateJavaScript(js, completionHandler: nil) }
+    }
+    func action(_ a: String) {
+        DispatchQueue.main.async {
+            self.webView?.evaluateJavaScript("window.__niggunAction&&window.__niggunAction('\(a)')", completionHandler: nil)
+        }
+    }
+
+    func load(ch: String, seq: Int, url: String) {
+        owner = ch; curSeq = seq; readySent = false; ytRetried = false; pendingSeek = -1
+        if url.hasPrefix("niggun-yt:") {
+            let id = String(url.dropFirst("niggun-yt:".count))
+            ytId = id; ytClient = 0
+            player.pause(); player.replaceCurrentItem(with: nil)
+            resolveYt(id: id, seq: seq, startClient: 0, pos: -1, play: nil)
+        } else if let u = URL(string: url) {
+            ytId = nil
+            setItem(u, ua: nil, start: 0)
+        }
+    }
+
+    private func resolveYt(id: String, seq: Int, startClient: Int, pos: Double, play: Bool?) {
+        Task {
+            let r = await YtDirect.resolve(id, startAt: startClient)
+            await MainActor.run {
+                guard seq == self.curSeq, self.ytId == id else { return }
+                guard let r, let u = URL(string: r.url) else { self.emit("error", 9001, 0); return }
+                self.ytClient = startClient
+                let start = pos >= 0 ? pos : max(0, self.pendingSeek)
+                self.pendingSeek = -1
+                self.setItem(u, ua: r.ua, start: start)
+                if let play { play ? self.player.play() : self.player.pause() }
+            }
+        }
+    }
+
+    private func setItem(_ url: URL, ua: String?, start: Double) {
+        var headers: [String: String] = [:]
+        if let ua { headers["User-Agent"] = ua }
+        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        let item = AVPlayerItem(asset: asset)
+        statusObs = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            guard let self else { return }
+            if item.status == .readyToPlay {
+                if !self.readySent { self.readySent = true; self.emit("ready", self.durMs(), 0) }
+            } else if item.status == .failed {
+                self.handleError()
+            }
+        }
+        rateObs = player.observe(\.rate, options: [.new]) { [weak self] p, _ in
+            guard let self, p.currentItem != nil else { return }
+            if p.rate > 0 { self.emit("playing", self.posMs(), self.durMs()) }
+            else { self.emit("paused", self.posMs(), self.durMs()) }
+            self.updateNowPlaying()
+        }
+        player.replaceCurrentItem(with: item)
+        if start > 0 { player.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }
+    }
+
+    private func handleError() {
+        if let id = ytId, !ytRetried {
+            ytRetried = true
+            resolveYt(id: id, seq: curSeq, startClient: ytClient + 1,
+                      pos: player.currentTime().seconds, play: player.rate > 0)
+            return
+        }
+        emit("error", 1, 0)
+    }
+    @objc private func ended() { emit("ended", 0, 0) }
+    @objc private func failed(_ n: Notification) { handleError() }
+
+    private func mine(_ ch: String, _ seq: Int) -> Bool { ch == owner && seq == curSeq }
+    func play(ch: String, seq: Int) { guard mine(ch, seq) else { return }; player.play() }
+    func pause(ch: String, seq: Int) { guard mine(ch, seq) else { return }; player.pause() }
+    func seek(ch: String, seq: Int, ms: Double) {
+        guard mine(ch, seq) else { return }
+        if ytId != nil && player.currentItem == nil { pendingSeek = ms / 1000 }
+        else { player.seek(to: CMTime(seconds: ms / 1000, preferredTimescale: 600)) }
+    }
+    func stop(ch: String, seq: Int) {
+        guard mine(ch, seq) else { return }
+        player.pause(); player.replaceCurrentItem(with: nil); owner = ""; ytId = nil
+    }
+    func setVolume(_ v: Double) { player.volume = Float(max(0, min(1, v))) }
+    func setMetadata(title: String, artist: String, album: String, art: String) {
+        meta = [MPMediaItemPropertyTitle: title, MPMediaItemPropertyArtist: artist,
+                MPMediaItemPropertyAlbumTitle: album]
+        updateNowPlaying()
+        if let u = URL(string: art) {
+            URLSession.shared.dataTask(with: u) { data, _, _ in
+                guard let data, let img = UIImage(data: data) else { return }
+                DispatchQueue.main.async {
+                    self.meta[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+                    self.updateNowPlaying()
+                }
+            }.resume()
+        }
+    }
+    private func updateNowPlaying() {
+        var info = meta
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentTime().seconds
+        if let d = player.currentItem?.duration.seconds, d.isFinite { info[MPMediaItemPropertyPlaybackDuration] = d }
+        info[MPNowPlayingInfoPropertyPlaybackRate] = player.rate
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+    private func setupRemoteCommands() {
+        let c = MPRemoteCommandCenter.shared()
+        c.playCommand.addTarget { [weak self] _ in self?.player.play(); return .success }
+        c.pauseCommand.addTarget { [weak self] _ in self?.player.pause(); return .success }
+        c.togglePlayPauseCommand.addTarget { [weak self] _ in
+            guard let self else { return .commandFailed }
+            self.player.rate > 0 ? self.player.pause() : self.player.play(); return .success
+        }
+        c.nextTrackCommand.addTarget { [weak self] _ in self?.action("nexttrack"); return .success }
+        c.previousTrackCommand.addTarget { [weak self] _ in self?.action("previoustrack"); return .success }
+        c.skipForwardCommand.preferredIntervals = [30]
+        c.skipForwardCommand.addTarget { [weak self] _ in self?.action("seekforward"); return .success }
+        c.skipBackwardCommand.preferredIntervals = [15]
+        c.skipBackwardCommand.addTarget { [weak self] _ in self?.action("seekbackward"); return .success }
+        c.changePlaybackPositionCommand.addTarget { [weak self] e in
+            guard let self, let e = e as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            self.player.seek(to: CMTime(seconds: e.positionTime, preferredTimescale: 600)); return .success
+        }
+    }
+}
+
+// MARK: - Web view + JS bridge shim (window.NiggunNative, same surface as Android)
+final class Bridge: NSObject, WKScriptMessageHandler {
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        guard let d = m.body as? [String: Any], let fn = d["fn"] as? String else { return }
+        let p = NativePlayer.shared
+        let ch = d["ch"] as? String ?? ""; let seq = d["seq"] as? Int ?? 0
+        DispatchQueue.main.async {
+            switch fn {
+            case "load": p.load(ch: ch, seq: seq, url: d["url"] as? String ?? "")
+            case "play": p.play(ch: ch, seq: seq)
+            case "pause": p.pause(ch: ch, seq: seq)
+            case "seek": p.seek(ch: ch, seq: seq, ms: d["ms"] as? Double ?? 0)
+            case "stop": p.stop(ch: ch, seq: seq)
+            case "setVolume": p.setVolume(d["v"] as? Double ?? 1)
+            case "setMetadata":
+                p.setMetadata(title: d["title"] as? String ?? "", artist: d["artist"] as? String ?? "",
+                              album: d["album"] as? String ?? "", art: d["art"] as? String ?? "")
+            case "share":
+                let text = [d["text"] as? String ?? "", d["url"] as? String ?? ""]
+                    .filter { !$0.isEmpty }.joined(separator: "\n")
+                let vc = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+                UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .first?.windows.first?.rootViewController?.present(vc, animated: true)
+            case "openExternal":
+                if let u = URL(string: d["url"] as? String ?? "") { UIApplication.shared.open(u) }
+            default: break
+            }
+        }
+    }
+}
+
+struct WebView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        let shim = """
+        window.__niggunSeq = 0;
+        window.NiggunNative = {
+          apiBase: function(){ return "https://play.sh774.uk"; },
+          version: function(){ return "1.0"; },
+          ytDirect: function(){ return true; },
+          load: function(ch, url){ var s = ++window.__niggunSeq;
+            window.webkit.messageHandlers.niggun.postMessage({fn:"load", ch:ch, seq:s, url:String(url)}); return s; },
+          play: function(ch, seq){ window.webkit.messageHandlers.niggun.postMessage({fn:"play", ch:ch, seq:seq}); },
+          pause: function(ch, seq){ window.webkit.messageHandlers.niggun.postMessage({fn:"pause", ch:ch, seq:seq}); },
+          seek: function(ch, seq, ms){ window.webkit.messageHandlers.niggun.postMessage({fn:"seek", ch:ch, seq:seq, ms:ms}); },
+          stop: function(ch, seq){ window.webkit.messageHandlers.niggun.postMessage({fn:"stop", ch:ch, seq:seq}); },
+          setSkipMode: function(on){},
+          setVolume: function(v){ window.webkit.messageHandlers.niggun.postMessage({fn:"setVolume", v:v}); },
+          setMetadata: function(t,a,al,art){ window.webkit.messageHandlers.niggun.postMessage({fn:"setMetadata", title:t, artist:a, album:al, art:art}); },
+          setBars: function(s,n){},
+          share: function(t,x,u){ window.webkit.messageHandlers.niggun.postMessage({fn:"share", title:t, text:x, url:u}); },
+          openExternal: function(u){ window.webkit.messageHandlers.niggun.postMessage({fn:"openExternal", url:u}); }
+        };
+        """
+        config.userContentController.addUserScript(
+            WKUserScript(source: shim, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        if let path = Bundle.main.path(forResource: "native-bridge", ofType: "js"),
+           let bridge = try? String(contentsOfFile: path, encoding: .utf8) {
+            config.userContentController.addUserScript(
+                WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        config.userContentController.add(Bridge(), name: "niggun")
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.allowsBackForwardNavigationGestures = true
+        NativePlayer.shared.webView = view
+        view.load(URLRequest(url: URL(string: "https://play.sh774.uk")!))
+        return view
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
