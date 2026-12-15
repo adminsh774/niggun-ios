@@ -5,8 +5,8 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Install XcodeGenand generate appicons
+        run: brew install xcodegen && cd Niggun/*.xcassets/*.appiconset && for s in 120 180 1024; do sips -z $s $s icon-512.png --out icon-$s.png; done && perl -pi -e's/512/120/;s/512/180/;s/512/1024/' Contents.json
       - name: Generate project
         run: xcodegen generate
       - name: Build unsigned app
