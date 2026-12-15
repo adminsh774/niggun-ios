@@ -40,6 +40,15 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/Niggun.app Payload/
           test -f Payload/Niggun.app/web/index.html && ls -l Payload/Niggun.app/web
           zip -r Niggun.ipa Payload
+          test -s Niggun/web/index.html
+          grep -q 'window.fetch' Niggun/web/app.js
+          grep -q 'https://play.sh774.uk' Niggun/web/app.js
+          grep -n 'loadFileURL' Niggun/NiggunApp.swift
+          head -c 300 Niggun/web/app.js; echo
+          unzip -l Niggun.ipa
+          unzip -l Niggun.ipa | grep -q 'Payload/Niggun.app/web/index.html'
+          unzip -l Niggun.ipa | grep -q 'Payload/Niggun.app/web/app.js'
+          unzip -p Niggun.ipa Payload/Niggun.app/web/app.js | grep -q 'window.fetch'
       - uses: actions/upload-artifact@v4
         with:
           name: Niggun-ipa
