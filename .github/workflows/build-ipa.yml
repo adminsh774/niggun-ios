@@ -1,5 +1,7 @@
 name: Build IPA
 on: [workflow_dispatch, push]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: macos-15-intel
@@ -22,3 +24,8 @@ jobs:
         with:
           name: Niggun-ipa
           path: Niggun.ipa
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create v1.0 Niggun.ipa --title "Niggun iOS v1.0" --notes "Unsigned IPA for sideloading" || gh release upload v1.0 Niggun.ipa --clobber
+
