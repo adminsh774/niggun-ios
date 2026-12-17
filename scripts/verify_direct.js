@@ -49,3 +49,5 @@ try { if (await tryClient(c)) { console.log('VERIFIED googlevideo AAC direct str
 console.error('FAILED: no YouTube googlevideo AAC stream');
 process.exit(1);
 })();
+
+BUILTIN.unshift({ name: 'ANDROID_VR', version: '1.65.10', id: '28', ua: 'com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip', ctx: { deviceMake: 'Oculus', deviceModel: 'Quest 3', osName: 'Android', osVersion: '12L', androidSdkVersion: 32 } }, { name: 'IOS', version: '20.10.4', id: '5', ua: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)', ctx: { deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '18.3.2.21D82' } }, { name: 'ANDROID', version: '20.10.38', id: '3', ua: 'com.google.android.youtube/20.10.38 (Linux; U; Android 14; en_US; Pixel 8 Build/AP1A.240305.019.A1) gzip', ctx: { deviceMake: 'Google', deviceModel: 'Pixel 8', osName: 'Android', osVersion: '14', androidSdkVersion: 34 } });
