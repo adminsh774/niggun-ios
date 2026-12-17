@@ -246,7 +246,7 @@ final class NativePlayer: NSObject {
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentTime().seconds
         if let d = player.currentItem?.duration.seconds, d.isFinite { info[MPMediaItemPropertyPlaybackDuration] = d }
         info[MPNowPlayingInfoPropertyPlaybackRate] = player.rate
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info; MPNowPlayingInfoCenter.default().playbackState = player.rate > 0 ? .playing : .paused
     }
     private func setupRemoteCommands() {
         let c = MPRemoteCommandCenter.shared()
