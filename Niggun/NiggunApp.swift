@@ -242,7 +242,7 @@ final class NativePlayer: NSObject {
         }
     }
     private func updateNowPlaying() {
-        var info = meta
+        var info = meta; if let img = artworkImage { info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: img.size) { _ in img } }
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentTime().seconds
         if let d = player.currentItem?.duration.seconds, d.isFinite { info[MPMediaItemPropertyPlaybackDuration] = d }
         info[MPNowPlayingInfoPropertyPlaybackRate] = player.rate
