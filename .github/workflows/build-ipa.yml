@@ -1,5 +1,5 @@
 name: Build IPA
-on: [workflow_dispatch, push]
+on: {workflow_dispatch: null, push: {branches: [main], paths-ignore: ['source.json']}}
 permissions:
   contents: write
 jobs:
@@ -49,6 +49,9 @@ jobs:
           unzip -l Niggun.ipa | grep -q 'Payload/Niggun.app/web/index.html'
           unzip -l Niggun.ipa | grep -q 'Payload/Niggun.app/web/app.js'
           unzip -p Niggun.ipa Payload/Niggun.app/web/app.js | grep -q 'window.fetch'
+          unzip -p Niggun.ipa Payload/Niggun.app/Info.plist > /tmp/Niggun-Info.plist
+          plutil -p /tmp/Niggun-Info.plist
+          test "$(plutil -extract CFBundleShortVersionString raw /tmp/Niggun-Info.plist)" = "1.0.2"
       - uses: actions/upload-artifact@v4
         with:
           name: Niggun-ipa
@@ -56,5 +59,4 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create v1.0.1 Niggun.ipa --title "Niggun iOS v1.0.1" --notes "Unsigned IPA for sideloading" || gh release upload v1.0.1 Niggun.ipa --clobber
-
+        run: gh release create v1.0.2 Niggun.ipa --title "Niggun iOS v1.0.2" --notes "Unsigned IPA for sideloading" || gh release upload v1.0.2 Niggun.ipa --clobber
