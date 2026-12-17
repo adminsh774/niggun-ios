@@ -15,11 +15,11 @@
       "iconURL": "https://play.sh774.uk/icon-512.png",
       "versions": [
         {
-          "version": "1.0.2",
-          "date": "2026-12-17T13:04:14Z",
-          "localizedDescription": "Niggun 1.0.2 for iOS.",
-          "downloadURL": "https://github.com/adminsh774/niggun-ios/releases/download/v1.0.2/Niggun.ipa",
-          "size": 507962
+          "version": "1.0.3",
+          "date": "2026-12-17T14:02:18Z",
+          "localizedDescription": "Niggun 1.0.3 for iOS.",
+          "downloadURL": "https://github.com/adminsh774/niggun-ios/releases/download/v1.0.3/Niggun.ipa",
+          "size": 509318
         }
       ],
       "appPermissions": {
