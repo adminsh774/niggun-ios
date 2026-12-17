@@ -11,7 +11,7 @@
   var N = window.NiggunNative;
   if (!N) return;
   var API = String(N.apiBase() || "https://play.sh774.uk").replace(/\/$/, "");
-  window.NIGGUN_SITE = API; /* Bundled UI runs from file://, so root-relative /api/ fetches must go to the live site. */ var _origFetch = window.fetch.bind(window); window.fetch = function (input, init) { try { var u = typeof input === "string" ? input : (input && input.url); if (u && u.charAt(0) === "/" && u.charAt(1) !== "/") { var absUrl = API + u; return _origFetch(typeof input === "string" ? absUrl : new Request(absUrl, input), init); } } catch (e) {} return _origFetch(input, init); };
+  window.NIGGUN_SITE = API; /* Bundled UI runs from file://, so root-relative /api/ fetches must go to the live site. */ var _origFetch = window.fetch.bind(window); window.fetch = function (input, init) { try { var u = typeof input === "string" ? input : (input && input.url); var _u = u || ""; if (/\/api\/relay(?:[?#]|$)/.test(_u)) return Promise.resolve(new Response(JSON.stringify({ relay: false, available: false }), { status: 200, headers: { "Content-Type": "application/json" } })); var _sm = _u.match(/\/api\/sources\?[^#]*[?&]id=([A-Za-z0-9_-]{11})/) || _u.match(/\/api\/sources\?id=([A-Za-z0-9_-]{11})/); if (_sm) return Promise.resolve(new Response(JSON.stringify({ id: _sm[1], sources: [{ url: "niggun-yt:" + _sm[1], via: "YouTube direct" }] }), { status: 200, headers: { "Content-Type": "application/json" } })); if (u && u.charAt(0) === "/" && u.charAt(1) !== "/") { var absUrl = API + u; return _origFetch(typeof input === "string" ? absUrl : new Request(absUrl, input), init); } } catch (e) {} try { var _u = typeof input === "string" ? input : ((input && input.url) || ""); if (/\/api\/relay(?:[?#]|$)/.test(_u)) return Promise.resolve(new Response(JSON.stringify({ relay: false, available: false }), { status: 200, headers: { "Content-Type": "application/json" } })); var _sm = _u.match(/\/api\/sources\?[^#]*[?&]id=([A-Za-z0-9_-]{11})/) || _u.match(/\/api\/sources\?id=([A-Za-z0-9_-]{11})/); if (_sm) return Promise.resolve(new Response(JSON.stringify({ id: _sm[1], sources: [{ url: "niggun-yt:" + _sm[1], via: "YouTube direct" }] }), { status: 200, headers: { "Content-Type": "application/json" } })); } catch (e) {} return _origFetch(input, init); };
   window.NIGGUN_NATIVE = true;
   try { document.documentElement.classList.add("native-android"); } catch (e) {}
 
@@ -25,8 +25,8 @@
   function abs(u) {
     if (!u) return "";
     u = String(u);
-    if (/\/api\/audio\//.test(u) || /^https?:\/\/audio\.sh774\.uk\//i.test(u)) return ""; // v1.0.9: never the Niggun relay
-    if (/^data:/i.test(u) || /^niggun-yt:/.test(u)) return u; // niggun-yt:<id> = YouTube audio fetched by the phone itself
+    var relay = String(u).match(/\/api\/audio\/([A-Za-z0-9_-]{6,})/) || String(u).match(/^https?:\/\/audio\.sh774\.uk\/(?:[^/?#]+\/)*([A-Za-z0-9_-]{11})(?:[?#]|$)/i) || String(u).match(/[?&]id=([A-Za-z0-9_-]{11})/); if (relay && (/\/api\/audio\//.test(u) || /audio\.sh774\.uk/i.test(u))) return "niggun-yt:" + relay[1]; if (/latest_version/.test(u)) { var inv = String(u).match(/[?&]id=([A-Za-z0-9_-]{11})/); if (inv) return "niggun-yt:" + inv[1]; } // v1.0.9: never the Niggun relay
+    if (/^data:/i.test(u) || /^blob:/i.test(u) || /^niggun-yt:/.test(u)) return u; if (/^\/\//.test(u)) return "https:" + u; // niggun-yt:<id> = YouTube audio fetched by the phone itself
     try {
       var x = new URL(u, location.href);
       if (x.origin === location.origin) return API + x.pathname + x.search;
@@ -153,7 +153,7 @@
     get: function () { return md; },
     set: function (m) {
       md = m;
-      try { var art = m && m.artwork && m.artwork[0] && m.artwork[0].src; N.setMetadata(String((m && m.title) || ""), String((m && m.artist) || ""), String((m && m.album) || ""), abs(art || "/icon-512.png")); } catch (e) {}
+      try { var art = ""; try { var aw = (m && m.artwork) || []; var best = null, bestN = -1; for (var i = 0; i < aw.length; i++) { var mm = String((aw[i] && aw[i].sizes) || "").match(/(\d+)x(\d+)/); var nn = mm ? (+mm[1]) * (+mm[2]) : i; if (aw[i] && aw[i].src && nn >= bestN) { best = aw[i]; bestN = nn; } } art = best && best.src; } catch (e2) {} N.setMetadata(String((m && m.title) || ""), String((m && m.artist) || ""), String((m && m.album) || ""), abs(art || "/icon-512.png")); } catch (e) {}
     },
   });
   try { Object.defineProperty(navigator, "mediaSession", { value: ms, configurable: true }); } catch (e) {}

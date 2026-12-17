@@ -117,7 +117,7 @@ final class NativePlayer: NSObject {
     private var timeObserver: Any?
     private var statusObs: NSKeyValueObservation?
     private var rateObs: NSKeyValueObservation?
-    private var meta: [String: Any] = [:]
+    private var meta: [String: Any] = [:]; private var artworkURL = ""; private var artworkImage: UIImage?; private var artworkTrackId = ""
 
     override init() {
         super.init()
@@ -227,11 +227,11 @@ final class NativePlayer: NSObject {
         player.pause(); player.replaceCurrentItem(with: nil); owner = ""; ytId = nil
     }
     func setVolume(_ v: Double) { player.volume = Float(max(0, min(1, v))) }
-    func setMetadata(title: String, artist: String, album: String, art: String) {
+    static func normalizedArtworkURL(_ raw: String) -> String { var s = raw.trimmingCharacters(in: .whitespacesAndNewlines); if s.hasPrefix("//") { s = "https:" + s }; if s.hasPrefix("/") { s = "https://play.sh774.uk" + s }; if !s.hasPrefix("http") && !s.hasPrefix("data:") && !s.isEmpty { s = "https://play.sh774.uk/" + s }; if s.contains("i.ytimg.com") && s.hasSuffix(".webp") { s = String(s.dropLast(5)) + ".jpg" }; return s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? s }; static func squareArtwork(_ img: UIImage) -> UIImage { let side = min(img.size.width, img.size.height); if side <= 0 { return img }; let format = UIGraphicsImageRendererFormat(); format.scale = 1; let scale = 512 / side; return UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512), format: format).image { _ in img.draw(in: CGRect(x: -(img.size.width - side) / 2 * scale, y: -(img.size.height - side) / 2 * scale, width: img.size.width * scale, height: img.size.height * scale)) } }; func loadArtwork(_ raw: String, trackId: String = "") { let s = Self.normalizedArtworkURL(raw); if s.isEmpty { return }; if s == artworkURL && artworkImage != nil { updateNowPlaying(); return }; artworkURL = s; if !trackId.isEmpty { artworkTrackId = trackId }; if s.hasPrefix("data:"), let comma = s.firstIndex(of: ","), let data = Data(base64Encoded: String(s[s.index(after: comma)...])), let img = UIImage(data: data) { let sq = Self.squareArtwork(img); artworkImage = sq; meta[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: sq.size) { _ in sq }; updateNowPlaying(); return }; guard let u = URL(string: s) else { return }; var req = URLRequest(url: u); req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent"); req.setValue("image/*", forHTTPHeaderField: "Accept"); URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in guard let self, self.artworkURL == s, let data, let img = UIImage(data: data) else { return }; if let http = resp as? HTTPURLResponse, http.statusCode != 200 { return }; DispatchQueue.main.async { let sq = Self.squareArtwork(img); self.artworkImage = sq; self.meta[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: sq.size) { _ in sq }; self.updateNowPlaying() } }.resume() }; func setMetadata(title: String, artist: String, album: String, art: String) {
         meta = [MPMediaItemPropertyTitle: title, MPMediaItemPropertyArtist: artist,
                 MPMediaItemPropertyAlbumTitle: album]
         updateNowPlaying()
-        if let u = URL(string: art) {
+        loadArtwork(art); if false, let u = URL(string: art) {
             URLSession.shared.dataTask(with: u) { data, _, _ in
                 guard let data, let img = UIImage(data: data) else { return }
                 DispatchQueue.main.async {
@@ -309,7 +309,7 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate { var didFallback
         window.__niggunSeq = 0;
         window.NiggunNative = {
           apiBase: function(){ return "https://play.sh774.uk"; },
-          version: function(){ return "1.0"; },
+          version: function(){ return "1.0.4"; },
           ytDirect: function(){ return true; },
           load: function(ch, url){ var s = ++window.__niggunSeq;
             window.webkit.messageHandlers.niggun.postMessage({fn:"load", ch:ch, seq:s, url:String(url)}); return s; },
