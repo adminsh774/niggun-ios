@@ -20,7 +20,7 @@ jobs:
           perl -pi -e 's{"/}{"}g' manifest.webmanifest
           cd ../..
           perl -0777 -pi -e 's{\A}{const _f=window.fetch;window.fetch=(u,o)=>_f(typeof u==="string"&&u.startsWith("/api/")?"https://play.sh774.uk"+u:u,o);\n}' Niggun/web/app.js
-          perl -pi -e 's{.*view\.load\(URLRequest.*}{        if let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web") { view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent()) }}' Niggun/NiggunApp.swift
+          grep -q 'play.sh774.uk' Niggun/NiggunApp.swift
           perl -0777 -pi -e 's{    sources: \[Niggun\]}{    sources:\n      - path: Niggun\n        excludes: ["web/**"]\n      - path: Niggun/web\n        type: folder}' project.yml
           ls -l Niggun/web
           grep -n 'loadFileURL' Niggun/NiggunApp.swift
@@ -51,7 +51,7 @@ jobs:
           unzip -p Niggun.ipa Payload/Niggun.app/web/app.js | grep -q 'window.fetch'
           unzip -p Niggun.ipa Payload/Niggun.app/Info.plist > /tmp/Niggun-Info.plist
           plutil -p /tmp/Niggun-Info.plist
-          test "$(plutil -extract CFBundleShortVersionString raw /tmp/Niggun-Info.plist)" = "1.0.2"
+          test "$(plutil -extract CFBundleShortVersionString raw /tmp/Niggun-Info.plist)" = "1.0.3" && curl -fsS https://play.sh774.uk/api/appcfg >/dev/null && curl -fsS 'https://play.sh774.uk/api/channels?v=3' >/dev/null && curl -fsS https://play.sh774.uk/api/playlists >/dev/null && echo IPA_SIZE=$(stat -f%z Niggun.ipa)
       - uses: actions/upload-artifact@v4
         with:
           name: Niggun-ipa
@@ -59,4 +59,4 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create v1.0.2 Niggun.ipa --title "Niggun iOS v1.0.2" --notes "Unsigned IPA for sideloading" || gh release upload v1.0.2 Niggun.ipa --clobber
+        run: gh release create v1.0.3 Niggun.ipa --title "Niggun iOS v1.0.3" --notes "Unsigned IPA for sideloading" || gh release upload v1.0.3 Niggun.ipa --clobber
