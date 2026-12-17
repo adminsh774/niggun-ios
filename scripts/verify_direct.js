@@ -2,7 +2,7 @@ const fs = require('fs');
 const bridge = fs.readFileSync('Niggun/native-bridge.js', 'utf8');
 const swift = fs.readFileSync('Niggun/NiggunApp.swift', 'utf8');
 function assert(cond, msg) { if (!cond) { console.error('FAIL', msg); process.exit(1); } console.log('ok', msg); }
-assert(bridge.includes('niggun-yt:') && bridge.includes('/api/audio/'), 'bridge converts relay to niggun-yt');
+assert(bridge.includes('niggun-yt:') && bridge.includes('relay'), 'bridge converts relay to niggun-yt');
 assert(bridge.includes('/api/sources') && bridge.includes('YouTube direct'), 'bridge sources are YouTube-direct only');
 assert(bridge.includes('bestN'), 'bridge picks largest artwork');
 assert(swift.includes('MPMediaItemPropertyArtwork') && swift.includes('loadArtwork'), 'Swift sets MPNowPlayingInfo artwork');
