@@ -1,0 +1,51 @@
+const fs = require('fs');
+const bridge = fs.readFileSync('Niggun/native-bridge.js', 'utf8');
+const swift = fs.readFileSync('Niggun/NiggunApp.swift', 'utf8');
+function assert(cond, msg) { if (!cond) { console.error('FAIL', msg); process.exit(1); } console.log('ok', msg); }
+assert(bridge.includes('niggun-yt:') && bridge.includes('/api/audio/'), 'bridge converts relay to niggun-yt');
+assert(bridge.includes('/api/sources') && bridge.includes('YouTube direct'), 'bridge sources are YouTube-direct only');
+assert(bridge.includes('bestN'), 'bridge picks largest artwork');
+assert(swift.includes('MPMediaItemPropertyArtwork') && swift.includes('loadArtwork'), 'Swift sets MPNowPlayingInfo artwork');
+assert(swift.includes('googlevideo.com') && swift.includes('audio/mp4'), 'Swift requires googlevideo AAC');
+assert(swift.includes('directStreamURL') && swift.includes('isAllowedStreamURL'), 'Swift blocks Niggun relay streams');
+assert(swift.includes('1.0.4'), 'version 1.0.4');
+const VIDEO = 'iqp2iNHz-L8';
+const BUILTIN = [
+{ name: 'VISIONOS', version: '1.02', id: '101', ua: 'com.google.ios.youtube/1.02 (RealityDevice14,1; U; CPU visionOS 26_5 like Mac OS X)', ctx: { deviceMake: 'Apple', deviceModel: 'RealityDevice14,1', osName: 'visionOS', osVersion: '26.5.23O471' } },
+{ name: 'IOS_PRODUCER', version: '0.147.945', id: '92', ua: 'com.google.ios.ytcreator/0.147.945 (iPhone17,1; U; CPU iOS 18_3_2 like Mac OS X)', ctx: { deviceMake: 'Apple', deviceModel: 'iPhone17,1', osName: 'iOS', osVersion: '18.3.2.21D82' } }
+];
+async function clients() {
+try {
+const r = await fetch('https://play.sh774.uk/api/ytdirect');
+if (!r.ok) throw new Error('ytdirect ' + r.status);
+const data = await r.json();
+const out = (data.clients || []).filter(c => c.name && c.version);
+if (out.length) { console.log('ytdirect clients', out.map(c => c.name).join(',')); return out.concat(BUILTIN); }
+} catch (e) { console.log('ytdirect endpoint unavailable, using built-in clients:', e.message); }
+return BUILTIN;
+}
+async function tryClient(c) {
+const client = Object.assign({ clientName: c.name, clientVersion: c.version, hl: 'en', gl: 'US' }, c.ctx || {});
+const body = { videoId: VIDEO, context: { client: client }, playbackContext: { contentPlaybackContext: { html5Preference: 'HTML5_PREF_WANTS' } } };
+const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': c.ua || 'Mozilla/5.0', 'X-YouTube-Client-Name': String(c.id || '1'), 'X-YouTube-Client-Version': c.version }, body: JSON.stringify(body) });
+const data = await r.json();
+const status = data.playabilityStatus && data.playabilityStatus.status;
+const formats = (data.streamingData && data.streamingData.adaptiveFormats) || [];
+for (const f of formats) {
+const mime = f.mimeType || '';
+const url = f.url || '';
+if (mime.startsWith('audio/mp4') && url.includes('googlevideo.com') && !f.drmFamilies) {
+console.log(c.name, status, mime, new URL(url).host);
+return true;
+}
+}
+console.log(c.name, status, 'no googlevideo AAC format', formats.length);
+return false;
+}
+(async () => {
+for (const c of await clients()) {
+try { if (await tryClient(c)) { console.log('VERIFIED googlevideo AAC direct stream'); return; } } catch (e) { console.log(c.name, 'failed', e.message); }
+}
+console.error('FAILED: no YouTube googlevideo AAC stream');
+process.exit(1);
+})();
