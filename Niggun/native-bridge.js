@@ -11,7 +11,7 @@
   var N = window.NiggunNative;
   if (!N) return;
   var API = String(N.apiBase() || "https://play.sh774.uk").replace(/\/$/, "");
-  window.NIGGUN_SITE = API;
+  window.NIGGUN_SITE = API; /* Bundled UI runs from file://, so root-relative /api/ fetches must go to the live site. */ var _origFetch = window.fetch.bind(window); window.fetch = function (input, init) { try { var u = typeof input === "string" ? input : (input && input.url); if (u && u.charAt(0) === "/" && u.charAt(1) !== "/") { var absUrl = API + u; return _origFetch(typeof input === "string" ? absUrl : new Request(absUrl, input), init); } } catch (e) {} return _origFetch(input, init); };
   window.NIGGUN_NATIVE = true;
   try { document.documentElement.classList.add("native-android"); } catch (e) {}
 
