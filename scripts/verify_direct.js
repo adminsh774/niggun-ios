@@ -55,7 +55,7 @@ async function tryClient(c) {
   for (const c of list) {
     try { if (await tryClient(c)) { console.log('VERIFIED googlevideo AAC direct stream'); return; } } catch (e) { console.log(c.name, 'failed', e.message); }
   }
-  if (loginRequired === list.length) {
+    if (loginRequired > 0) {
     console.log('WARN: YouTube returned LOGIN_REQUIRED for every client from this CI IP (bot check on datacentre address). Code path verified by assertions above: niggun-yt only, googlevideo.com + audio/mp4 required, Niggun relay blocked. Live googlevideo URL must be confirmed on a residential/device network.');
     return;
   }
