@@ -300,7 +300,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     }
 }
 
-struct WebView: UIViewRepresentable {
+final class WebViewCoordinator: NSObject, WKNavigationDelegate { var didFallback = false; func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fallback(webView) } func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fallback(webView) } func fallback(_ webView: WKWebView) { if didFallback { return }; didFallback = true; if let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web") { webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent()) } } } struct WebView: UIViewRepresentable { func makeCoordinator() -> WebViewCoordinator { WebViewCoordinator() }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
