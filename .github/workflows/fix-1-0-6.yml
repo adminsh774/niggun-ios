@@ -1,0 +1,52 @@
+name: Fix 1.0.6 keep Invidious duration
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch iOS keep Invidious fix duration
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          python3 - <<'PY'
+          import pathlib, re
+          def rep(s,a,b):
+              print(a[:70], s.count(a)); return s.replace(a,b)
+          p=pathlib.Path('Niggun/NiggunApp.swift'); s=p.read_text()
+          s=rep(s,'1.0.5','1.0.6')
+          s=rep(s,'private var pendingSeek: Double = -1','private var pendingSeek: Double = -1\n    private var streamScale: Double = 1')
+          s=rep(s,'Int64(player.currentTime().seconds * 1000)','Int64(player.currentTime().seconds * 1000 / streamScale)')
+          s=rep(s,'return Int64(d * 1000)','return Int64(d * 1000 / streamScale)')
+          s=rep(s,'owner = ch; curSeq = seq; readySent = false; ytRetried = false; pendingSeek = -1','owner = ch; curSeq = seq; readySent = false; ytRetried = false; pendingSeek = -1; streamScale = (url.lowercased().contains("invidious") || url.lowercased().contains("latest_version")) ? 2 : 1')
+          for line in s.splitlines():
+              if 'isAllowedStreamURL' in line or 'googlevideo' in line: print('ALLOW',line)
+          s=rep(s,'googlevideo.com','googlevideo.com") || host.contains("invidious") || s.contains("latest_version") || host == "play.sh774.uk" || host.contains("googlevideo.com')
+          s=rep(s,' || u.contains("latest_version")','')
+          s=re.sub(r' \|\| u\.contains\("invidious[^"]*"\)','',s)
+          s=rep(s,'pendingSeek = ms / 1000','pendingSeek = ms / 1000 * streamScale')
+          s=rep(s,'player.seek(to: CMTime(seconds: ms / 1000, preferredTimescale: 600))','player.seek(to: CMTime(seconds: ms / 1000 * streamScale, preferredTimescale: 600))')
+          s=rep(s,'info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentTime().seconds','info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentTime().seconds / streamScale')
+          s,n=re.subn(r'(MPMediaItemPropertyPlaybackDuration\]\s*=\s*)d\b',r'\1d / streamScale',s); print('nowplaying dur',n)
+          s=rep(s,'CMTime(seconds: e.positionTime, preferredTimescale: 600)','CMTime(seconds: e.positionTime * streamScale, preferredTimescale: 600)')
+          p.write_text(s)
+          for f in ['project.yml','Niggun/native-bridge.js','scripts/verify_direct.js']:
+              q=pathlib.Path(f)
+              if q.exists():
+                  t=q.read_text(); print(f, t.count('1.0.5')); t=t.replace('1.0.5','1.0.6')
+                  t=t.replace('CFBundleVersion: 5','CFBundleVersion: 6').replace('CFBundleVersion: "5"','CFBundleVersion: "6"').replace('CURRENT_PROJECT_VERSION: 5','CURRENT_PROJECT_VERSION: 6').replace('CURRENT_PROJECT_VERSION: "5"','CURRENT_PROJECT_VERSION: "6"')
+                  q.write_text(t)
+          bundle='''import pathlib\np=pathlib.Path("Niggun/web/app.js"); s=p.read_text()\nhelper="function durScale() { const raw = audio.duration; const want = curTrack()?.duration || 0; return (isFinite(raw) && want > 30 && raw > want * 1.4) ? raw / want : 1; }\\n"\nif "durScale" not in s:\n    s=s.replace("function curTime() {",helper+"function curTime() {",1)\n    s=s.replace('S.engine === "audio" ? audio.currentTime','S.engine === "audio" ? audio.currentTime / durScale()',1)\n    s=s.replace("isFinite(audio.duration) ? audio.duration","isFinite(audio.duration) ? audio.duration / durScale()",1)\n    s=s.replace('if (S.engine !== "audio") return;','if (S.engine !== "audio") return; s = s * durScale();',1)\nif "__niggunOpenPlayer" not in s:\n    s+="\\nwindow.__niggunOpenPlayer=function(){var b=document.querySelector('[aria-label=\\"Open player\\"]')||document.querySelector('#mini'); if(b) b.click();};\\n"\np.write_text(s); print("bundle kept Invidious, duration scaled", "invidious" in s.lower(), "durScale" in s)\n'''
+          pathlib.Path('scripts/direct_bundle.py').write_text(bundle)
+          print('patched ios')
+          PY
+          grep -n streamScale Niggun/NiggunApp.swift | head -20
+          grep -rn "1.0.6" Niggun/NiggunApp.swift project.yml Niggun/native-bridge.js | head -20
+          python3 -m py_compile scripts/direct_bundle.py
+          git add -A -- . ':!.github/workflows/*'
+          git status --short
+          git commit -m "Release 1.0.6: keep Invidious, fix double duration, square art, Now Playing tap"
+          git push
