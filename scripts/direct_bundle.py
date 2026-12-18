@@ -1,14 +1,11 @@
-import re,pathlib
-p=pathlib.Path('Niggun/web/app.js'); s=p.read_text()
-s=re.sub(r'for \(const s of await invidiousSources\(t\.id\)\)','for (const s of [{url: API + "/api/audio/" + encodeURIComponent(t.id), via: "Direct (googlevideo)"}])',s)
-s=s.replace('await invidiousSources(t.id)','[]').replace('await invidiousSources(nid)','[]')
-s=re.sub(r'// backup: public Invidious.*?^}\n','',s,flags=re.S|re.M)
-s=re.sub(r' \|\| \[\]\[0\]','',s)
-s=re.sub(r'.*res = res\.filter.*Niggun server.*\n','',s)
-s=re.sub(r'(let srcs = res\?\.sources \|\| \[\];)',r'\1\n    if (window.NIGGUN_NATIVE) srcs = [{ url: "niggun-yt:" + t.id, via: "Direct (googlevideo)" }];',s)
-s=s.replace('Math.min(img.width, img.height)','(Math.abs(img.width / img.height - 4 / 3) < 0.05 ? Math.round(img.width * 9 / 16) : Math.min(img.width, img.height))')
-s=s.replace('const d = audio.duration;','const d = effectiveDuration();')
-s=s.replace('Invidious','direct').replace('invidious','direct')
-if '__niggunOpenPlayer' not in s:
-    s+='''\nfunction effectiveDuration(){ const raw=audio&&isFinite(audio.duration)?audio.duration:0; const want=(S.current&&(S.current.durationSec||S.current.duration))||0; return (want>30&&raw>want*1.4)?want:raw; }\nwindow.__niggunOpenPlayer=function(){try{var b=document.querySelector('[aria-label="Open player"]');if(b){b.click();return true;}var m=document.querySelector('#mini');if(m){m.click();return true;}}catch(e){}return false;};\ndocument.addEventListener('visibilitychange',()=>{if(!document.hidden&&window.NIGGUN_NATIVE&&S.current)setTimeout(()=>window.__niggunOpenPlayer(),60);});\n'''
-p.write_text(s); print('direct bundle ok')
+import pathlib
+p=pathlib.Path("Niggun/web/app.js"); s=p.read_text()
+helper="function durScale() { const raw = audio.duration; const want = curTrack()?.duration || 0; return (isFinite(raw) && want > 30 && raw > want * 1.4) ? raw / want : 1; }\n"
+if "durScale" not in s:
+    s=s.replace("function curTime() {",helper+"function curTime() {",1)
+    s=s.replace('S.engine === "audio" ? audio.currentTime','S.engine === "audio" ? audio.currentTime / durScale()',1)
+    s=s.replace("isFinite(audio.duration) ? audio.duration","isFinite(audio.duration) ? audio.duration / durScale()",1)
+    s=s.replace('if (S.engine !== "audio") return;','if (S.engine !== "audio") return; s = s * durScale();',1)
+if "__niggunOpenPlayer" not in s:
+    s+="\nwindow.__niggunOpenPlayer=function(){var b=document.querySelector('[aria-label=\"Open player\"]')||document.querySelector('#mini'); if(b) b.click();};\n"
+p.write_text(s); print("bundle kept Invidious, duration scaled", "invidious" in s.lower(), "durScale" in s)
