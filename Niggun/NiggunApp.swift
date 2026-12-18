@@ -9,7 +9,7 @@ struct NiggunApp: App {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         try? AVAudioSession.sharedInstance().setActive(true)
     }
-    var body: some Scene { WindowGroup { ContentView() } }
+    var body: some Scene { WindowGroup { ContentView().onOpenURL { _ in NotificationCenter.default.post(name: Notification.Name("NiggunOpenPlayer"), object: nil) } } }
 }
 
 struct ContentView: View {
@@ -300,7 +300,12 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     }
 }
 
-final class WebViewCoordinator: NSObject, WKNavigationDelegate { var didFallback = false; func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fallback(webView) }; func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fallback(webView) }; func fallback(_ webView: WKWebView) { if didFallback { return }; didFallback = true; if let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web") { webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent()) } } }; struct WebView: UIViewRepresentable { func makeCoordinator() -> WebViewCoordinator { WebViewCoordinator() }
+final class WebViewCoordinator: NSObject, WKNavigationDelegate { var didFallback = false; func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    let u = navigationAction.request.url?.absoluteString.lowercased() ?? ""
+    if u.contains("youtube.com") || u.contains("youtu.be") || u.contains("latest_version") || u.contains("invidious") { decisionHandler(.cancel); return }
+    decisionHandler(.allow)
+}
+func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fallback(webView) }; func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fallback(webView) }; func fallback(_ webView: WKWebView) { if didFallback { return }; didFallback = true; if let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web") { webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent()) } } }; struct WebView: UIViewRepresentable { func makeCoordinator() -> WebViewCoordinator { WebViewCoordinator() }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
@@ -309,7 +314,7 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate { var didFallback
         window.__niggunSeq = 0;
         window.NiggunNative = {
           apiBase: function(){ return "https://play.sh774.uk"; },
-          version: function(){ return "1.0.4"; },
+          version: function(){ return "1.0.5"; },
           ytDirect: function(){ return true; },
           load: function(ch, url){ var s = ++window.__niggunSeq;
             window.webkit.messageHandlers.niggun.postMessage({fn:"load", ch:ch, seq:s, url:String(url)}); return s; },
@@ -334,6 +339,9 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate { var didFallback
         }
         config.userContentController.add(Bridge(), name: "niggun")
         let view = WKWebView(frame: .zero, configuration: config)
+view.navigationDelegate = context.coordinator
+NotificationCenter.default.addObserver(forName: Notification.Name("NiggunOpenPlayer"), object: nil, queue: .main) { [weak view] _ in view?.evaluateJavaScript("window.__niggunOpenPlayer&&window.__niggunOpenPlayer()") }
+NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak view] _ in view?.evaluateJavaScript("setTimeout(function(){window.__niggunOpenPlayer&&window.__niggunOpenPlayer()},80)") }
         view.allowsBackForwardNavigationGestures = true
         NativePlayer.shared.webView = view
         view.load(URLRequest(url: URL(string: "https://play.sh774.uk")!))

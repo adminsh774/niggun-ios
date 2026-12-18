@@ -188,3 +188,5 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startBars); else startBars();
 })();
+
+window.__niggunOpenPlayer=function(){try{var b=document.querySelector('[aria-label="Open player"]');if(b){b.click();return true;}var m=document.querySelector('#mini');if(m){m.click();return true;}}catch(e){}return false;};

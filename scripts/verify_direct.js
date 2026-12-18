@@ -8,7 +8,7 @@ assert(bridge.includes('bestN'), 'bridge picks largest artwork');
 assert(swift.includes('MPMediaItemPropertyArtwork') && swift.includes('loadArtwork'), 'Swift sets MPNowPlayingInfo artwork');
 assert(swift.includes('googlevideo.com') && swift.includes('audio/mp4'), 'Swift requires googlevideo AAC');
 assert(swift.includes('directStreamURL') && swift.includes('isAllowedStreamURL'), 'Swift blocks Niggun relay streams');
-assert(swift.includes('1.0.4'), 'version 1.0.4');
+assert(swift.includes('1.0.5'), 'version 1.0.5');
 const VIDEO = 'iqp2iNHz-L8';
 const BUILTIN = [
   { name: 'ANDROID_VR', version: '1.65.10', id: '28', ua: 'com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip', ctx: { deviceMake: 'Oculus', deviceModel: 'Quest 3', osName: 'Android', osVersion: '12L', androidSdkVersion: 32 } },
