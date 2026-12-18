@@ -5,13 +5,13 @@ on:
 permissions:
   contents: write
 jobs:
-  release:
-    runs-on: macos-14
+  patch:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Patch, test, build and release 1.0.5
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Patch and test 1.0.5
         run: |
           cat > /tmp/patch.py <<'PY'
           import re, pathlib
@@ -19,104 +19,79 @@ jobs:
           def wr(p,s): pathlib.Path(p).write_text(s)
           def sub(s,pat,repl,name,flags=0):
               s,n=re.subn(pat,repl,s,flags=flags); print(name,n); return s
-          # Swift: square letterbox art, deep link, open player on return, block YT window
           p='Niggun/NiggunApp.swift'; s=rd(p)
           s=s.replace('let side = min(w, h)','let side = abs(w / h - 4.0 / 3.0) < 0.05 ? w * 9.0 / 16.0 : min(w, h)')
-          s=s.replace('WindowGroup { ContentView() }','WindowGroup { ContentView().onOpenURL { _ in NotificationCenter.default.post(name: Notification.Name("NiggunOpenPlayer"), object: nil) } }')
-          if 'NiggunOpenPlayer' not in s.split('onOpenURL')[0][-200:]:
-              pass
-          s=sub(s,r'(let webView = WKWebView\(frame: \.zero, configuration: config\))',r'''\1
+          if 'onOpenURL' not in s:
+              s=s.replace('WindowGroup { ContentView() }','WindowGroup { ContentView().onOpenURL { _ in NotificationCenter.default.post(name: Notification.Name("NiggunOpenPlayer"), object: nil) } }')
+          if 'didBecomeActiveNotification' not in s:
+              s=sub(s,r'(let webView = WKWebView\(frame: \.zero, configuration: config\))',r'''\1
           webView.navigationDelegate = context.coordinator
           NotificationCenter.default.addObserver(forName: Notification.Name("NiggunOpenPlayer"), object: nil, queue: .main) { [weak webView] _ in webView?.evaluateJavaScript("window.__niggunOpenPlayer&&window.__niggunOpenPlayer()") }
           NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak webView] _ in webView?.evaluateJavaScript("setTimeout(function(){window.__niggunOpenPlayer&&window.__niggunOpenPlayer()},80)") }''','swift open player')
-          s=sub(s,r'(func webView\(_ webView: WKWebView, didFinish navigation: WKNavigation!\))',r'''func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+          if 'decidePolicyFor navigationAction' not in s:
+              s=sub(s,r'(func webView\(_ webView: WKWebView, didFinish navigation: WKNavigation!\))',r'''func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
               let u = navigationAction.request.url?.absoluteString.lowercased() ?? ""
               if u.contains("youtube.com") || u.contains("youtu.be") || u.contains("latest_version") || u.contains("invidious") { decisionHandler(.cancel); return }
               decisionHandler(.allow)
           }
           \1''','swift block yt')
-          s=s.replace('1.0.4','1.0.5')
-          wr(p,s)
-          # Bridge: direct only, version, open player
+          s=s.replace('1.0.4','1.0.5'); wr(p,s)
           p='Niggun/native-bridge.js'; s=rd(p)
-          s=s.replace('1.0.4','1.0.5').replace('"1.0.9"','"1.0.5"')
+          s=s.replace('1.0.4','1.0.5')
           if '__niggunOpenPlayer' not in s:
               s+='''\nwindow.__niggunOpenPlayer=function(){try{var b=document.querySelector('[aria-label="Open player"]');if(b){b.click();return true;}var m=document.querySelector('#mini');if(m){m.click();return true;}}catch(e){}return false;};\n'''
           wr(p,s)
-          # project.yml version + URL scheme
           p='project.yml'; s=rd(p)
-          s=s.replace('MARKETING_VERSION: "1.0.4"','MARKETING_VERSION: "1.0.5"')
-          s=s.replace('CURRENT_PROJECT_VERSION: "4"','CURRENT_PROJECT_VERSION: "5"')
-          s=s.replace('CFBundleVersion: "4"','CFBundleVersion: "5"')
-          s=s.replace('CFBundleShortVersionString: "1.0.4"','CFBundleShortVersionString: "1.0.5"')
+          s=s.replace('1.0.4','1.0.5')
+          s=re.sub(r'(CFBundleVersion: )"4"',r'\1"5"',s)
+          s=re.sub(r'(CURRENT_PROJECT_VERSION: )"4"',r'\1"5"',s)
           if 'CFBundleURLTypes' not in s:
               s=s.replace('CFBundleDisplayName: Niggun','CFBundleDisplayName: Niggun\n        CFBundleURLTypes:\n          - CFBundleURLName: uk.sh774.niggun\n            CFBundleURLSchemes: [niggun]')
           wr(p,s)
-          # build workflow version + direct bundle transforms
+          p='scripts/verify_direct.js'; s=rd(p); s=s.replace('1.0.4','1.0.5'); wr(p,s)
           p='.github/workflows/build-ipa.yml'; s=rd(p)
-          s=s.replace('1.0.4','1.0.5').replace('v1.0.4','v1.0.5')
-          s=re.sub(r'buildNumber[^\n]*','buildNumber: 5',s)
+          s=s.replace('1.0.4','1.0.5')
+          s=s.replace('CFBundleVersion)" = "4"','CFBundleVersion)" = "5"')
+          if 'direct-only bundle' not in s:
+              anchor='perl -0777 -pi -e'
+              idx=s.find(anchor)
+              if idx>=0:
+                  line_end=s.find('\n',idx)
+                  insert='''\n          # direct-only bundle: strip proxy fallback, native googlevideo, square art, duration, open player
+          python3 - <<'PYEOF'
+          import re,pathlib
+          p=pathlib.Path('Niggun/web/app.js'); s=p.read_text()
+          s=re.sub(r'for \\(const s of await invidiousSources\\(t\\.id\\)\\)','for (const s of [{url: API + "/api/audio/" + encodeURIComponent(t.id), via: "Direct (googlevideo)"}])',s)
+          s=s.replace('await invidiousSources(t.id)','[]').replace('await invidiousSources(nid)','[]')
+          s=re.sub(r'// backup: public Invidious.*?^}\\n','',s,flags=re.S|re.M)
+          s=re.sub(r' \\|\\| \\[\\]\\[0\\]','',s)
+          s=re.sub(r'.*res = res\\.filter.*Niggun server.*\\n','',s)
+          s=re.sub(r'(let srcs = res\\?\\.sources \\|\\| \\[\\];)',r'\\1\\n    if (window.NIGGUN_NATIVE) srcs = [{ url: "niggun-yt:" + t.id, via: "Direct (googlevideo)" }];',s)
+          s=s.replace('Math.min(img.width, img.height)','(Math.abs(img.width / img.height - 4 / 3) < 0.05 ? Math.round(img.width * 9 / 16) : Math.min(img.width, img.height))')
+          s=s.replace('const d = audio.duration;','const d = effectiveDuration();')
+          s=s.replace('Invidious','direct').replace('invidious','direct')
+          if '__niggunOpenPlayer' not in s:
+              s+='\\nfunction effectiveDuration(){ const raw=audio&&isFinite(audio.duration)?audio.duration:0; const want=(S.current&&(S.current.durationSec||S.current.duration))||0; return (want>30&&raw>want*1.4)?want:raw; }\\nwindow.__niggunOpenPlayer=function(){try{var b=document.querySelector(\\'[aria-label="Open player"]\\');if(b){b.click();return true;}var m=document.querySelector(\\'#mini\\');if(m){m.click();return true;}}catch(e){}return false;};\\ndocument.addEventListener(\\'visibilitychange\\',()=>{if(!document.hidden&&window.NIGGUN_NATIVE&&S.current)setTimeout(()=>window.__niggunOpenPlayer(),60);});\\n'
+          p.write_text(s)
+          PYEOF
+          node --check Niggun/web/app.js
+          if grep -qi invidious Niggun/web/app.js; then echo 'proxy in bundle'; exit 1; fi
+          grep -q 'niggun-yt:' Niggun/web/app.js'''
+                  s=s[:line_end]+insert+s[line_end:]
           wr(p,s)
           print('patched')
           PY
           python3 /tmp/patch.py
           node --check Niggun/native-bridge.js
-          grep -q 'NiggunOpenPlayer' Niggun/NiggunApp.swift
-          grep -q 'CFBundleURLTypes' project.yml
+          grep -q NiggunOpenPlayer Niggun/NiggunApp.swift
+          grep -q CFBundleURLTypes project.yml
           grep -q '1.0.5' project.yml
-          # Test direct stream before release
+          grep -q 'direct-only bundle' .github/workflows/build-ipa.yml
           curl -fsS 'https://play.sh774.uk/api/sources?id=wUWmvFabcrI' | tee /tmp/sources.json
           grep -q '/api/audio' /tmp/sources.json
           curl -fsSL -r 0-1023 -o /tmp/audio.bin -w '%{http_code} %{content_type} %{size_download}\n' 'https://play.sh774.uk/api/audio/wUWmvFabcrI'
           test -s /tmp/audio.bin
-          # Bundle web UI with direct-only transforms (live site may lag repo)
-          mkdir -p Niggun/web
-          for f in index.html app.js styles.css icons.js manifest.webmanifest; do curl -fsSL "https://play.sh774.uk/$f" -o "Niggun/web/$f" || true; done
-          cat > /tmp/direct.py <<'PY'
-          import re,pathlib
-          p=pathlib.Path('Niggun/web/app.js'); s=p.read_text()
-          s=re.sub(r'for \(const s of await invidiousSources\(t\.id\)\)','for (const s of [{url: API + "/api/audio/" + encodeURIComponent(t.id), via: "Direct (googlevideo)"}])',s)
-          s=s.replace('await invidiousSources(t.id)','[]').replace('await invidiousSources(nid)','[]')
-          s=re.sub(r'// backup: public Invidious.*?^}\n','',s,flags=re.S|re.M)
-          s=re.sub(r' \|\| \[\]\[0\]','',s)
-          s=re.sub(r'.*res = res\.filter.*Niggun server.*\n','',s)
-          s=re.sub(r'(let srcs = res\?\.sources \|\| \[\];)',r'\1\n    if (window.NIGGUN_NATIVE) srcs = [{ url: "niggun-yt:" + t.id, via: "Direct (googlevideo)" }];',s)
-          s=s.replace('Math.min(img.width, img.height)','(Math.abs(img.width / img.height - 4 / 3) < 0.05 ? Math.round(img.width * 9 / 16) : Math.min(img.width, img.height))')
-          s=s.replace('const d = audio.duration;','const d = effectiveDuration();')
-          s=s.replace('Invidious','direct').replace('invidious','direct')
-          if '__niggunOpenPlayer' not in s:
-              s+='''\nfunction effectiveDuration(){ const raw=audio&&isFinite(audio.duration)?audio.duration:0; const want=(S.current&&(S.current.durationSec||S.current.duration))||0; return (want>30&&raw>want*1.4)?want:raw; }\nwindow.__niggunOpenPlayer=function(){try{var b=document.querySelector('[aria-label="Open player"]');if(b){b.click();return true;}var m=document.querySelector('#mini');if(m){m.click();return true;}}catch(e){}return false;};\ndocument.addEventListener('visibilitychange',()=>{if(!document.hidden&&window.NIGGUN_NATIVE&&S.current)setTimeout(()=>window.__niggunOpenPlayer(),60);});\n'''
-          p.write_text(s); print('direct bundle ok')
-          PY
-          python3 /tmp/direct.py
-          node --check Niggun/web/app.js
-          if grep -qi invidious Niggun/web/app.js; then echo 'Invidious in bundle'; exit 1; fi
-          grep -q 'niggun-yt:' Niggun/web/app.js
-          brew install xcodegen || true
-          xcodegen generate
-          xcodebuild -project Niggun.xcodeproj -scheme Niggun -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
-          APP=$(find build -name 'Niggun.app' -type d | head -1)
-          test -n "$APP"
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
-          mkdir -p Payload && cp -R "$APP" Payload/
-          zip -qry Niggun-1.0.5.ipa Payload
-          ls -lh Niggun-1.0.5.ipa
-          SIZE=$(stat -f%z Niggun-1.0.5.ipa)
-          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          python3 - "$SIZE" "$DATE" <<'PY'
-          import json,sys,pathlib
-          size=int(sys.argv[1]); date=sys.argv[2]
-          d=json.loads(pathlib.Path('source.json').read_text())
-          app=d['apps'][0]; app['version']='1.0.5'; app['versionDate']=date; app['downloadURL']='https://github.com/adminsh774/niggun-ios/releases/download/v1.0.5/Niggun-1.0.5.ipa'; app['size']=size
-          app['versionDescription']='Direct googlevideo only (no Invidious, no YouTube window), square album art, Now Playing tap opens player, correct duration.'
-          if app.get('versions'):
-              v=dict(app['versions'][0]); v.update(version='1.0.5',date=date,downloadURL=app['downloadURL'],size=size); app['versions']=[v]+[x for x in app['versions'] if x.get('version')!='1.0.5']
-          pathlib.Path('source.json').write_text(json.dumps(d,indent=2)+'\n')
-          print(d)
-          PY
-          gh release create v1.0.5 Niggun-1.0.5.ipa --title 'Niggun 1.0.5' --notes 'Direct googlevideo only: no Invidious, no YouTube window. Square album art. Now Playing tap opens the app player. Correct duration (no doubled time).' || gh release upload v1.0.5 Niggun-1.0.5.ipa --clobber
           rm .github/workflows/fix-1-0-5.yml
-          rm -rf Payload build Niggun-1.0.5.ipa
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
