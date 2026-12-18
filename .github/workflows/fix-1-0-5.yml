@@ -44,12 +44,12 @@ jobs:
           p='project.yml'; s=rd(p); s=s.replace('1.0.4','1.0.5')
           s=re.sub(r'(CFBundleVersion: )"4"',r'\1"5"',s); s=re.sub(r'(CURRENT_PROJECT_VERSION: )"4"',r'\1"5"',s)
           if 'CFBundleURLTypes' not in s:
-              s=s.replace('CFBundleDisplayName: Niggun','CFBundleDisplayName: Niggun\n        CFBundleURLTypes:\n          - CFBundleURLName: uk.sh774.niggun\n            CFBundleURLSchemes: [niggun]')
+              s=s.replace('UIBackgroundModes: [audio]','UIBackgroundModes: [audio]\n        CFBundleURLTypes:\n          - CFBundleURLName: uk.sh774.niggun\n            CFBundleURLSchemes: [niggun]')
           wr(p,s); print('project urltypes', 'CFBundleURLTypes' in s)
           p='scripts/verify_direct.js'; s=rd(p); s=s.replace('1.0.4','1.0.5'); wr(p,s)
           p='.github/workflows/build-ipa.yml'; s=rd(p); s=s.replace('1.0.4','1.0.5'); s=s.replace('CFBundleVersion)" = "4"','CFBundleVersion)" = "5"')
           if 'direct-only bundle' not in s:
-              anchor='s#</body>#'
+              anchor='test -s Niggun/web/index.html'
               idx=s.find(anchor); print('bundle anchor',idx)
               if idx>=0:
                   line_end=s.find('\n',idx)
