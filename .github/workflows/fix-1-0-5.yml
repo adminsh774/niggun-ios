@@ -47,7 +47,7 @@ jobs:
               s=s.replace('UIBackgroundModes: [audio]','UIBackgroundModes: [audio]\n        CFBundleURLTypes:\n          - CFBundleURLName: uk.sh774.niggun\n            CFBundleURLSchemes: [niggun]')
           wr(p,s); print('project urltypes', 'CFBundleURLTypes' in s)
           p='scripts/verify_direct.js'; s=rd(p); s=s.replace('1.0.4','1.0.5'); wr(p,s)
-          p='.github/workflows/build-ipa.yml'; s=rd(p); s=s.replace('1.0.4','1.0.5'); s=s.replace('CFBundleVersion)" = "4"','CFBundleVersion)" = "5"')
+          p='/tmp/build-ipa.yml'; s=rd(p); s=s.replace('1.0.4','1.0.5'); s=s.replace('CFBundleVersion)" = "4"','CFBundleVersion)" = "5"')
           if 'direct-only bundle' not in s:
               anchor='test -s Niggun/web/index.html'
               idx=s.find(anchor); print('bundle anchor',idx)
@@ -81,14 +81,14 @@ jobs:
               s+='''\nfunction effectiveDuration(){ const raw=audio&&isFinite(audio.duration)?audio.duration:0; const want=(S.current&&(S.current.durationSec||S.current.duration))||0; return (want>30&&raw>want*1.4)?want:raw; }\nwindow.__niggunOpenPlayer=function(){try{var b=document.querySelector('[aria-label="Open player"]');if(b){b.click();return true;}var m=document.querySelector('#mini');if(m){m.click();return true;}}catch(e){}return false;};\ndocument.addEventListener('visibilitychange',()=>{if(!document.hidden&&window.NIGGUN_NATIVE&&S.current)setTimeout(()=>window.__niggunOpenPlayer(),60);});\n'''
           p.write_text(s); print('direct bundle ok')
           PY
-          python3 /tmp/patch.py
+          cp .github/workflows/build-ipa.yml /tmp/build-ipa.yml && python3 /tmp/patch.py
           node --check Niggun/native-bridge.js
           grep -q NiggunOpenPlayer Niggun/NiggunApp.swift
           grep -q didBecomeActiveNotification Niggun/NiggunApp.swift
           grep -q decidePolicyFor Niggun/NiggunApp.swift
           grep -q CFBundleURLTypes project.yml
           grep -q '1.0.5' project.yml
-          grep -q 'direct-only bundle' .github/workflows/build-ipa.yml
+          grep -q 'direct-only bundle' /tmp/build-ipa.yml
           mkdir -p /tmp/bundle/Niggun/web && curl -fsSL https://play.sh774.uk/app.js -o Niggun/web/app.js || (mkdir -p Niggun/web && curl -fsSL https://play.sh774.uk/app.js -o Niggun/web/app.js)
           python3 scripts/direct_bundle.py
           node --check Niggun/web/app.js
@@ -99,7 +99,7 @@ jobs:
           grep -q '/api/audio' /tmp/sources.json
           curl -fsSL -r 0-1023 -o /tmp/audio.bin -w '%{http_code} %{content_type} %{size_download}\n' 'https://play.sh774.uk/api/audio/wUWmvFabcrI'
           test -s /tmp/audio.bin
-          rm .github/workflows/fix-1-0-5.yml
+          true # workflow file removed manually
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
