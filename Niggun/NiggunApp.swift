@@ -18,7 +18,7 @@ struct ContentView: View {
 
 // MARK: - YouTube direct resolver (port of Android YtDirect.kt)
 struct YtClient { let name: String; let version: String; let id: Int; let ua: String; let ctx: [String: Any] }
-struct YtStream { let url: String; let ua: String; let client: String }
+struct YtStream { let url: String; let ua: String; let client: String; let duration: Double }
 
 enum YtDirect {
     static let builtIn: [YtClient] = [
@@ -98,7 +98,8 @@ enum YtDirect {
             if score > bestScore { best = f; bestScore = score }
         }
         guard let url = best?["url"] as? String else { return nil }
-        return YtStream(url: url, ua: cl.ua, client: cl.name)
+        let length = Double((j["videoDetails"] as? [String: Any])?["lengthSeconds"] as? String ?? "") ?? 0
+        return YtStream(url: url, ua: cl.ua, client: cl.name, duration: length)
     }
 }
 
@@ -115,6 +116,14 @@ final class NativePlayer: NSObject {
     private var ytRetried = false
     private var pendingSeek: Double = -1
     private var streamScale: Double = 1
+    private var expectedDuration: Double = 0
+    // AVPlayer reports roughly double duration/position for these streams; scale by the
+    // known track length from YouTube instead of guessing from the URL (the load URL is
+    // niggun-yt:<id>, so it never contains "invidious"/"latest_version").
+    private func scale() -> Double {
+        if let d = player.currentItem?.duration.seconds, d.isFinite, expectedDuration > 30, d > expectedDuration * 1.4 { return d / expectedDuration }
+        return streamScale
+    }
     private var timeObserver: Any?
     private var statusObs: NSKeyValueObservation?
     private var rateObs: NSKeyValueObservation?
@@ -136,10 +145,10 @@ final class NativePlayer: NSObject {
         setupRemoteCommands()
     }
 
-    private func posMs() -> Int64 { Int64(player.currentTime().seconds * 1000 / streamScale) }
+    private func posMs() -> Int64 { Int64(player.currentTime().seconds * 1000 / scale()) }
     private func durMs() -> Int64 {
         guard let d = player.currentItem?.duration.seconds, d.isFinite else { return -1 }
-        return Int64(d * 1000 / streamScale)
+        return Int64(d * 1000 / scale())
     }
     func emit(_ type: String, _ a: Int64, _ b: Int64) {
         guard !owner.isEmpty else { return }
@@ -153,7 +162,7 @@ final class NativePlayer: NSObject {
     }
 
     static func directStreamURL(_ raw: String) -> String { let s = raw.trimmingCharacters(in: .whitespacesAndNewlines); if s.hasPrefix("niggun-yt:") { return s }; let relay = s.contains("/api/audio/") || s.contains("audio.sh774.uk") || s.contains("latest_version"); if relay { if let comps = URLComponents(string: s), let id = comps.queryItems?.first(where: { $0.name == "id" })?.value, !id.isEmpty { return "niggun-yt:" + id }; if let r = s.range(of: "/api/audio/") { let id = String(s[r.upperBound...]).split(whereSeparator: { "/?#&".contains($0) }).first.map(String.init) ?? ""; if !id.isEmpty { return "niggun-yt:" + id } }; if let u = URL(string: s) { let parts = u.pathComponents.filter { $0 != "/" }; if let last = parts.last, last.count == 11 { return "niggun-yt:" + last } } }; return s }; static func isAllowedStreamURL(_ u: URL) -> Bool { let h = (u.host ?? "").lowercased(); if h.contains("googlevideo.com") || u.absoluteString.contains("invidious") || u.absoluteString.contains("latest_version") || u.absoluteString.contains("play.sh774.uk") { return true }; if u.scheme == "file" || u.scheme == "data" { return true }; return false }; func load(ch: String, seq: Int, url: String) {
-        owner = ch; curSeq = seq; readySent = false; ytRetried = false; pendingSeek = -1; streamScale = (url.lowercased().contains("invidious") || url.lowercased().contains("latest_version")) ? 2 : 1
+        owner = ch; curSeq = seq; readySent = false; ytRetried = false; pendingSeek = -1; streamScale = (url.lowercased().contains("invidious") || url.lowercased().contains("latest_version")) ? 2 : 1; expectedDuration = 0
         let direct = Self.directStreamURL(url); if direct.hasPrefix("niggun-yt:") {
             let id = String(direct.dropFirst("niggun-yt:".count)); if artworkTrackId != id { artworkTrackId = id; artworkImage = nil; artworkURL = ""; loadArtwork("https://i.ytimg.com/vi/" + id + "/hqdefault.jpg", trackId: id) }
             ytId = id; ytClient = 0
@@ -171,7 +180,7 @@ final class NativePlayer: NSObject {
             await MainActor.run {
                 guard seq == self.curSeq, self.ytId == id else { return }
                 guard let r, let u = URL(string: r.url) else { self.emit("error", 9001, 0); return }
-                self.ytClient = startClient
+                self.ytClient = startClient; self.expectedDuration = r.duration
                 let start = pos >= 0 ? pos : max(0, self.pendingSeek)
                 self.pendingSeek = -1
                 self.setItem(u, ua: r.ua, start: start)
@@ -220,8 +229,8 @@ final class NativePlayer: NSObject {
     func pause(ch: String, seq: Int) { guard mine(ch, seq) else { return }; player.pause() }
     func seek(ch: String, seq: Int, ms: Double) {
         guard mine(ch, seq) else { return }
-        if ytId != nil && player.currentItem == nil { pendingSeek = ms / 1000 * streamScale }
-        else { player.seek(to: CMTime(seconds: ms / 1000 * streamScale, preferredTimescale: 600)) }
+        if ytId != nil && player.currentItem == nil { pendingSeek = ms / 1000 * scale() }
+        else { player.seek(to: CMTime(seconds: ms / 1000 * scale(), preferredTimescale: 600)) }
     }
     func stop(ch: String, seq: Int) {
         guard mine(ch, seq) else { return }
@@ -244,8 +253,8 @@ final class NativePlayer: NSObject {
     }
     private func updateNowPlaying() {
         var info = meta; if let img = artworkImage { info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: img.size) { _ in img } }
-        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentTime().seconds / streamScale
-        if let d = player.currentItem?.duration.seconds, d.isFinite { info[MPMediaItemPropertyPlaybackDuration] = d / streamScale }
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentTime().seconds / scale()
+        if let d = player.currentItem?.duration.seconds, d.isFinite { info[MPMediaItemPropertyPlaybackDuration] = d / scale() }
         info[MPNowPlayingInfoPropertyPlaybackRate] = player.rate
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info; MPNowPlayingInfoCenter.default().playbackState = player.rate > 0 ? .playing : .paused
     }
@@ -265,7 +274,7 @@ final class NativePlayer: NSObject {
         c.skipBackwardCommand.addTarget { [weak self] _ in self?.action("seekbackward"); return .success }
         c.changePlaybackPositionCommand.addTarget { [weak self] e in
             guard let self, let e = e as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            self.player.seek(to: CMTime(seconds: e.positionTime * streamScale, preferredTimescale: 600)); return .success
+            self.player.seek(to: CMTime(seconds: e.positionTime * scale(), preferredTimescale: 600)); return .success
         }
     }
 }
@@ -315,7 +324,7 @@ func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNa
         window.__niggunSeq = 0;
         window.NiggunNative = {
           apiBase: function(){ return "https://play.sh774.uk"; },
-          version: function(){ return "1.0.6"; },
+          version: function(){ return "1.0.7"; },
           ytDirect: function(){ return true; },
           load: function(ch, url){ var s = ++window.__niggunSeq;
             window.webkit.messageHandlers.niggun.postMessage({fn:"load", ch:ch, seq:s, url:String(url)}); return s; },
