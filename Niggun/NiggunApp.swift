@@ -25,6 +25,12 @@ enum YtDirect {
         YtClient(name: "VISIONOS", version: "1.02", id: 101,
                  ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
                  ctx: ["deviceMake": "Apple", "deviceModel": "RealityDevice17,1", "osName": "visionOS", "osVersion": "26.5.23O471"]),
+        YtClient(name: "ANDROID_VR", version: "1.65.10", id: 28,
+                 ua: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+                 ctx: ["deviceMake": "Oculus", "deviceModel": "Quest 3", "osName": "Android", "osVersion": "12L", "androidSdkVersion": 32]),
+        YtClient(name: "IOS", version: "20.11.6", id: 5,
+                 ua: "com.google.ios.youtube/20.11.6 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+                 ctx: ["deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.3.2.22D82"]),
         YtClient(name: "IOS_PRODUCER", version: "0.147.945", id: 92,
                  ua: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
                  ctx: ["deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.3.2.22D82"]),
@@ -162,7 +168,7 @@ final class NativePlayer: NSObject {
     }
 
     static func directStreamURL(_ raw: String) -> String { let s = raw.trimmingCharacters(in: .whitespacesAndNewlines); if s.hasPrefix("niggun-yt:") { return s }; let relay = s.contains("/api/audio/") || s.contains("audio.sh774.uk") || s.contains("latest_version"); if relay { if let comps = URLComponents(string: s), let id = comps.queryItems?.first(where: { $0.name == "id" })?.value, !id.isEmpty { return "niggun-yt:" + id }; if let r = s.range(of: "/api/audio/") { let id = String(s[r.upperBound...]).split(whereSeparator: { "/?#&".contains($0) }).first.map(String.init) ?? ""; if !id.isEmpty { return "niggun-yt:" + id } }; if let u = URL(string: s) { let parts = u.pathComponents.filter { $0 != "/" }; if let last = parts.last, last.count == 11 { return "niggun-yt:" + last } } }; return s }; static func isAllowedStreamURL(_ u: URL) -> Bool { let h = (u.host ?? "").lowercased(); if h.contains("googlevideo.com") || u.absoluteString.contains("invidious") || u.absoluteString.contains("latest_version") || u.absoluteString.contains("play.sh774.uk") { return true }; if u.scheme == "file" || u.scheme == "data" { return true }; return false }; func load(ch: String, seq: Int, url: String) {
-        owner = ch; curSeq = seq; readySent = false; ytRetried = false; pendingSeek = -1; streamScale = (url.lowercased().contains("invidious") || url.lowercased().contains("latest_version")) ? 2 : 1; expectedDuration = 0
+        owner = ch; curSeq = seq; readySent = false; ytRetried = false; pendingSeek = -1; streamScale = (url.lowercased().contains("invidious") || url.lowercased().contains("latest_version") || url.lowercased().contains("googlevideo.com")) ? 2 : 1; expectedDuration = 0
         let direct = Self.directStreamURL(url); if direct.hasPrefix("niggun-yt:") {
             let id = String(direct.dropFirst("niggun-yt:".count)); if artworkTrackId != id { artworkTrackId = id; artworkImage = nil; artworkURL = ""; loadArtwork("https://i.ytimg.com/vi/" + id + "/hqdefault.jpg", trackId: id) }
             ytId = id; ytClient = 0
@@ -179,7 +185,12 @@ final class NativePlayer: NSObject {
             let r = await YtDirect.resolve(id, startAt: startClient)
             await MainActor.run {
                 guard seq == self.curSeq, self.ytId == id else { return }
-                guard let r, let u = URL(string: r.url) else { self.emit("error", 9001, 0); return }
+                guard let r, let u = URL(string: r.url) else {
+                    // YouTube direct failed on-device: fall back to Invidious latest_version natively
+                    let inv = ["https://eu.yt.chocolatemoo53.com", "https://yt.chocolatemoo53.com", "https://invidious.schenkel.eti.br", "https://invidious.kemonomimi.nl", "https://echostreamz.com"]
+                    if let fu = URL(string: inv[0] + "/latest_version?id=" + id + "&itag=140") { self.streamScale = 2; self.setItem(fu, ua: nil, start: max(0, self.pendingSeek)); self.pendingSeek = -1; self.player.play(); return }
+                    self.emit("error", 9001, 0); return
+                }
                 self.ytClient = startClient; self.expectedDuration = r.duration
                 let start = pos >= 0 ? pos : max(0, self.pendingSeek)
                 self.pendingSeek = -1
@@ -236,8 +247,9 @@ final class NativePlayer: NSObject {
         guard mine(ch, seq) else { return }
         player.pause(); player.replaceCurrentItem(with: nil); owner = ""; ytId = nil
     }
+    func setExpectedDuration(_ d: Double) { if d > 30 { expectedDuration = d; updateNowPlaying() } }
     func setVolume(_ v: Double) { player.volume = Float(max(0, min(1, v))) }
-    static func normalizedArtworkURL(_ raw: String) -> String { var s = raw.trimmingCharacters(in: .whitespacesAndNewlines); if s.hasPrefix("//") { s = "https:" + s }; if s.hasPrefix("/") { s = "https://play.sh774.uk" + s }; if !s.hasPrefix("http") && !s.hasPrefix("data:") && !s.isEmpty { s = "https://play.sh774.uk/" + s }; if s.contains("i.ytimg.com") && s.hasSuffix(".webp") { s = String(s.dropLast(5)) + ".jpg" }; return s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? s }; static func squareArtwork(_ img: UIImage) -> UIImage { let side = min(img.size.width, img.size.height); if side <= 0 { return img }; let format = UIGraphicsImageRendererFormat(); format.scale = 1; let scale = 512 / side; return UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512), format: format).image { _ in img.draw(in: CGRect(x: -(img.size.width - side) / 2 * scale, y: -(img.size.height - side) / 2 * scale, width: img.size.width * scale, height: img.size.height * scale)) } }; func loadArtwork(_ raw: String, trackId: String = "") { let s = Self.normalizedArtworkURL(raw); if s.isEmpty { return }; if s == artworkURL && artworkImage != nil { updateNowPlaying(); return }; artworkURL = s; if !trackId.isEmpty { artworkTrackId = trackId }; if s.hasPrefix("data:"), let comma = s.firstIndex(of: ","), let data = Data(base64Encoded: String(s[s.index(after: comma)...])), let img = UIImage(data: data) { let sq = Self.squareArtwork(img); artworkImage = sq; meta[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: sq.size) { _ in sq }; updateNowPlaying(); return }; guard let u = URL(string: s) else { return }; var req = URLRequest(url: u); req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent"); req.setValue("image/*", forHTTPHeaderField: "Accept"); URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in guard let self, self.artworkURL == s, let data, let img = UIImage(data: data) else { return }; if let http = resp as? HTTPURLResponse, http.statusCode != 200 { return }; DispatchQueue.main.async { let sq = Self.squareArtwork(img); self.artworkImage = sq; self.meta[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: sq.size) { _ in sq }; self.updateNowPlaying() } }.resume() }; func setMetadata(title: String, artist: String, album: String, art: String) {
+    static func normalizedArtworkURL(_ raw: String) -> String { var s = raw.trimmingCharacters(in: .whitespacesAndNewlines); if s.hasPrefix("//") { s = "https:" + s }; if s.hasPrefix("/") { s = "https://play.sh774.uk" + s }; if !s.hasPrefix("http") && !s.hasPrefix("data:") && !s.isEmpty { s = "https://play.sh774.uk/" + s }; if s.contains("i.ytimg.com") && s.hasSuffix(".webp") { s = String(s.dropLast(5)) + ".jpg" }; if s.contains("i.ytimg.com"), let q = s.firstIndex(of: "?") { s = String(s[..<q]) }; return s.replacingOccurrences(of: " ", with: "%20") }; static func squareArtwork(_ img: UIImage) -> UIImage { let side = min(img.size.width, img.size.height); if side <= 0 { return img }; let format = UIGraphicsImageRendererFormat(); format.scale = 1; let scale = 512 / side; return UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512), format: format).image { _ in img.draw(in: CGRect(x: -(img.size.width - side) / 2 * scale, y: -(img.size.height - side) / 2 * scale, width: img.size.width * scale, height: img.size.height * scale)) } }; func loadArtwork(_ raw: String, trackId: String = "") { let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines); if trimmed.hasPrefix("data:"), let comma = trimmed.firstIndex(of: ","), let data = Data(base64Encoded: String(trimmed[trimmed.index(after: comma)...])), let img = UIImage(data: data) { let sq = Self.squareArtwork(img); artworkImage = sq; artworkURL = "data:"; meta[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: sq.size) { _ in sq }; updateNowPlaying(); return }; let s = Self.normalizedArtworkURL(raw); if s.isEmpty { return }; if s == artworkURL && artworkImage != nil { updateNowPlaying(); return }; artworkURL = s; if !trackId.isEmpty { artworkTrackId = trackId }; if s.hasPrefix("data:"), let comma = s.firstIndex(of: ","), let data = Data(base64Encoded: String(s[s.index(after: comma)...])), let img = UIImage(data: data) { let sq = Self.squareArtwork(img); artworkImage = sq; meta[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: sq.size) { _ in sq }; updateNowPlaying(); return }; guard let u = URL(string: s) else { return }; var req = URLRequest(url: u); req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent"); req.setValue("image/*", forHTTPHeaderField: "Accept"); URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in guard let self, self.artworkURL == s, let data, let img = UIImage(data: data) else { return }; if let http = resp as? HTTPURLResponse, http.statusCode != 200 { return }; DispatchQueue.main.async { let sq = Self.squareArtwork(img); self.artworkImage = sq; self.meta[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: sq.size) { _ in sq }; self.updateNowPlaying() } }.resume() }; func setMetadata(title: String, artist: String, album: String, art: String) {
         meta = [MPMediaItemPropertyTitle: title, MPMediaItemPropertyArtist: artist,
                 MPMediaItemPropertyAlbumTitle: album]
         updateNowPlaying()
@@ -293,6 +305,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "seek": p.seek(ch: ch, seq: seq, ms: d["ms"] as? Double ?? 0)
             case "stop": p.stop(ch: ch, seq: seq)
             case "setVolume": p.setVolume(d["v"] as? Double ?? 1)
+            case "setExpectedDuration": p.setExpectedDuration(d["d"] as? Double ?? 0)
             case "setMetadata":
                 p.setMetadata(title: d["title"] as? String ?? "", artist: d["artist"] as? String ?? "",
                               album: d["album"] as? String ?? "", art: d["art"] as? String ?? "")
@@ -324,7 +337,7 @@ func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNa
         window.__niggunSeq = 0;
         window.NiggunNative = {
           apiBase: function(){ return "https://play.sh774.uk"; },
-          version: function(){ return "1.0.7"; },
+          version: function(){ return "1.0.8"; },
           ytDirect: function(){ return true; },
           load: function(ch, url){ var s = ++window.__niggunSeq;
             window.webkit.messageHandlers.niggun.postMessage({fn:"load", ch:ch, seq:s, url:String(url)}); return s; },
@@ -334,6 +347,7 @@ func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNa
           stop: function(ch, seq){ window.webkit.messageHandlers.niggun.postMessage({fn:"stop", ch:ch, seq:seq}); },
           setSkipMode: function(on){},
           setVolume: function(v){ window.webkit.messageHandlers.niggun.postMessage({fn:"setVolume", v:v}); },
+          setExpectedDuration: function(d){ window.webkit.messageHandlers.niggun.postMessage({fn:"setExpectedDuration", d:d}); },
           setMetadata: function(t,a,al,art){ window.webkit.messageHandlers.niggun.postMessage({fn:"setMetadata", title:t, artist:a, album:al, art:art}); },
           setBars: function(s,n){},
           share: function(t,x,u){ window.webkit.messageHandlers.niggun.postMessage({fn:"share", title:t, text:x, url:u}); },
