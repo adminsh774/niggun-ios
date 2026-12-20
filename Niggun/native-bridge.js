@@ -105,11 +105,12 @@
     switch (type) {
       case "ready":
         this._dur = a >= 0 ? a / 1000 : NaN;
+        if (window.__niggunExpectedDur > 30 && this._dur > window.__niggunExpectedDur * 1.4) this._dur = window.__niggunExpectedDur;
         if (!this._ready) { this._ready = true; this._emit("loadedmetadata"); this._emit("durationchange"); this._emit("canplay"); this._emit("canplaythrough"); }
         break;
       case "pos":
         this._t = a / 1000; this._tAt = Date.now();
-        if (b >= 0) this._dur = b / 1000;
+        if (b >= 0) { this._dur = b / 1000; if (window.__niggunExpectedDur > 30 && this._dur > window.__niggunExpectedDur * 1.4) { this._t = this._t * window.__niggunExpectedDur / this._dur; this._dur = window.__niggunExpectedDur; } }
         this._emit("timeupdate");
         break;
       case "playing":
@@ -147,7 +148,7 @@
       var pod = !!(handlers.seekbackward && handlers.seekforward && !handlers.nexttrack && !handlers.previoustrack);
       if (pod !== podSkip && N.setSkipMode) { podSkip = pod; try { N.setSkipMode(pod); } catch (e) {} }
     },
-    setPositionState: function (state) { try { if (state && state.duration > 30 && N.setExpectedDuration) N.setExpectedDuration(state.duration); } catch (e) {} },
+    setPositionState: function (state) { try { if (state && state.duration > 30) { window.__niggunExpectedDur = state.duration; if (N.setExpectedDuration) N.setExpectedDuration(state.duration); } } catch (e) {} },
   };
   Object.defineProperty(ms, "metadata", {
     get: function () { return md; },
@@ -190,3 +191,5 @@
 })();
 
 window.__niggunOpenPlayer=function(){try{var b=document.querySelector('[aria-label="Open player"]');if(b){b.click();return true;}var m=document.querySelector('#mini');if(m){m.click();return true;}}catch(e){}return false;};
+
+window.__niggunDebug=function(m){try{var d=document.getElementById('niggun-debug');if(!d){d=document.createElement('div');d.id='niggun-debug';d.style.cssText='position:fixed;left:8px;bottom:90px;z-index:99999;background:rgba(0,0,0,.8);color:#0f0;font:11px monospace;padding:6px 8px;border-radius:8px;max-width:90vw;word-break:break-all';document.body.appendChild(d);}d.textContent=m;}catch(e){}};
