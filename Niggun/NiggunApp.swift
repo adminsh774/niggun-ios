@@ -38,6 +38,7 @@ enum YtDirect {
     static var remote: [YtClient]? = nil
     static var remoteTried = false
     static var visitor: String? = nil
+    static var lastDebug = ""
 
     static func validId(_ id: String) -> Bool {
         id.range(of: "^[\\w-]{11}$", options: .regularExpression) != nil
@@ -63,7 +64,8 @@ enum YtDirect {
     }
 
     static func resolve(_ id: String, startAt: Int = 0) async -> YtStream? {
-        guard validId(id) else { return nil }
+        lastDebug = ""
+        guard validId(id) else { lastDebug = "badid"; return nil }
         let list = await clients()
         for k in list.indices {
             let cl = list[(startAt + k) % list.count]
@@ -92,9 +94,10 @@ enum YtDirect {
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         if let vd = (j["responseContext"] as? [String: Any])?["visitorData"] as? String, !vd.isEmpty { visitor = vd }
+        lastDebug += cl.name + ":" + (((j["playabilityStatus"] as? [String: Any])?["status"] as? String) ?? "?") + " "
         guard (j["playabilityStatus"] as? [String: Any])?["status"] as? String == "OK",
               let sd = j["streamingData"] as? [String: Any],
-              let fmts = sd["adaptiveFormats"] as? [[String: Any]] else { return nil }
+              let fmts = sd["adaptiveFormats"] as? [[String: Any]] else { lastDebug += "nofmts "; return nil }
         var best: [String: Any]? = nil; var bestScore: Int64 = -1
         for f in fmts {
             let mime = f["mimeType"] as? String ?? ""
@@ -103,7 +106,7 @@ enum YtDirect {
             let score = Int64(f["bitrate"] as? Int ?? 0)
             if score > bestScore { best = f; bestScore = score }
         }
-        guard let url = best?["url"] as? String else { return nil }
+        guard let url = best?["url"] as? String else { lastDebug += "noaac "; return nil }
         let length = Double((j["videoDetails"] as? [String: Any])?["lengthSeconds"] as? String ?? "") ?? 0
         return YtStream(url: url, ua: cl.ua, client: cl.name, duration: length)
     }
@@ -161,6 +164,10 @@ final class NativePlayer: NSObject {
         let js = "window.__niggunNativeEvent&&window.__niggunNativeEvent('\(owner)',\(curSeq),'\(type)',\(a),\(b))"
         DispatchQueue.main.async { self.webView?.evaluateJavaScript(js, completionHandler: nil) }
     }
+    func debug(_ msg: String) {
+        let safe = msg.replacingOccurrences(of: "'", with: "").replacingOccurrences(of: "\n", with: " ")
+        DispatchQueue.main.async { self.webView?.evaluateJavaScript("window.__niggunDebug&&window.__niggunDebug('\(safe)')", completionHandler: nil) }
+    }
     func action(_ a: String) {
         DispatchQueue.main.async {
             self.webView?.evaluateJavaScript("window.__niggunAction&&window.__niggunAction('\(a)')", completionHandler: nil)
@@ -185,6 +192,7 @@ final class NativePlayer: NSObject {
             let r = await YtDirect.resolve(id, startAt: startClient)
             await MainActor.run {
                 guard seq == self.curSeq, self.ytId == id else { return }
+                self.debug("yt resolve: " + YtDirect.lastDebug)
                 guard let r, let u = URL(string: r.url) else {
                     // YouTube direct failed on-device: fall back to Invidious latest_version natively
                     let inv = ["https://eu.yt.chocolatemoo53.com", "https://yt.chocolatemoo53.com", "https://invidious.schenkel.eti.br", "https://invidious.kemonomimi.nl", "https://echostreamz.com"]
@@ -208,8 +216,9 @@ final class NativePlayer: NSObject {
         statusObs = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             guard let self else { return }
             if item.status == .readyToPlay {
-                if !self.readySent { self.readySent = true; self.emit("ready", self.durMs(), 0) }
+                if !self.readySent { self.readySent = true; self.debug("ready durMs=" + String(self.durMs()) + " scale=" + String(self.scale()) + " exp=" + String(self.expectedDuration)); self.emit("ready", self.durMs(), 0) }
             } else if item.status == .failed {
+                self.debug("item failed: " + (item.error?.localizedDescription ?? "?"))
                 self.handleError()
             }
         }
@@ -337,7 +346,7 @@ func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNa
         window.__niggunSeq = 0;
         window.NiggunNative = {
           apiBase: function(){ return "https://play.sh774.uk"; },
-          version: function(){ return "1.0.8"; },
+          version: function(){ return "1.0.9"; },
           ytDirect: function(){ return true; },
           load: function(ch, url){ var s = ++window.__niggunSeq;
             window.webkit.messageHandlers.niggun.postMessage({fn:"load", ch:ch, seq:s, url:String(url)}); return s; },
