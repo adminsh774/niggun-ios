@@ -15,6 +15,13 @@
       "iconURL": "https://play.sh774.uk/icon-512.png",
       "versions": [
         {
+          "version": "1.0.7",
+          "date": "2026-12-19T20:00:38Z",
+          "localizedDescription": "Invidious kept, duration scaled to known track length, square album art, Now Playing tap opens player.",
+          "downloadURL": "https://github.com/adminsh774/niggun-ios/releases/download/v1.0.7/Niggun.ipa",
+          "size": 522099
+        },
+        {
           "version": "1.0.6",
           "date": "2026-12-19T15:53:36Z",
           "localizedDescription": "Invidious kept, double duration fixed, square album art, Now Playing tap opens player.",
