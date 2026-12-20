@@ -147,7 +147,7 @@
       var pod = !!(handlers.seekbackward && handlers.seekforward && !handlers.nexttrack && !handlers.previoustrack);
       if (pod !== podSkip && N.setSkipMode) { podSkip = pod; try { N.setSkipMode(pod); } catch (e) {} }
     },
-    setPositionState: function () {},
+    setPositionState: function (state) { try { if (state && state.duration > 30 && N.setExpectedDuration) N.setExpectedDuration(state.duration); } catch (e) {} },
   };
   Object.defineProperty(ms, "metadata", {
     get: function () { return md; },
