@@ -18,19 +18,13 @@ struct ContentView: View {
 
 // MARK: - YouTube direct resolver (port of Android YtDirect.kt)
 struct YtClient { let name: String; let version: String; let id: Int; let ua: String; let ctx: [String: Any] }
-struct YtStream { let url: String; let ua: String; let client: String; let duration: Double }
+struct YtStream { let url: String; let ua: String; let mime: String; let client: String; let clientIndex: Int; let expiresAtMs: Int64; let duration: Double }
 
 enum YtDirect {
     static let builtIn: [YtClient] = [
         YtClient(name: "VISIONOS", version: "1.02", id: 101,
                  ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
                  ctx: ["deviceMake": "Apple", "deviceModel": "RealityDevice17,1", "osName": "visionOS", "osVersion": "26.5.23O471"]),
-        YtClient(name: "ANDROID_VR", version: "1.65.10", id: 28,
-                 ua: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-                 ctx: ["deviceMake": "Oculus", "deviceModel": "Quest 3", "osName": "Android", "osVersion": "12L", "androidSdkVersion": 32]),
-        YtClient(name: "IOS", version: "20.11.6", id: 5,
-                 ua: "com.google.ios.youtube/20.11.6 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-                 ctx: ["deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.3.2.22D82"]),
         YtClient(name: "IOS_PRODUCER", version: "0.147.945", id: 92,
                  ua: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
                  ctx: ["deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.3.2.22D82"]),
@@ -47,17 +41,21 @@ enum YtDirect {
     static func clients() async -> [YtClient] {
         if !remoteTried {
             remoteTried = true
-            if let url = URL(string: "https://play.sh774.uk/api/ytdirect"),
-               let (data, resp) = try? await URLSession.shared.data(from: url),
+            var remoteReq = URLRequest(url: URL(string: "https://play.sh774.uk/api/ytdirect")!)
+            remoteReq.timeoutInterval = 4 // Android: callTimeout 4s for /api/ytdirect
+            if let (data, resp) = try? await URLSession.shared.data(for: remoteReq),
                (resp as? HTTPURLResponse)?.statusCode == 200,
                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let arr = obj["clients"] as? [[String: Any]], !arr.isEmpty {
-                let parsed: [YtClient] = arr.compactMap { o in
+                // Android parseClients is strict: any malformed entry rejects the whole table
+                var parsed: [YtClient] = []
+                var valid = true
+                for o in arr {
                     guard let n = o["name"] as? String, let v = o["version"] as? String,
-                          let i = o["id"] as? Int, let ua = o["ua"] as? String else { return nil }
-                    return YtClient(name: n, version: v, id: i, ua: ua, ctx: o["ctx"] as? [String: Any] ?? [:])
+                          let i = o["id"] as? Int, let ua = o["ua"] as? String else { valid = false; break }
+                    parsed.append(YtClient(name: n, version: v, id: i, ua: ua, ctx: o["ctx"] as? [String: Any] ?? [:]))
                 }
-                if !parsed.isEmpty { remote = parsed }
+                if valid && !parsed.isEmpty { remote = parsed }
             }
         }
         return remote ?? builtIn
@@ -69,12 +67,12 @@ enum YtDirect {
         let list = await clients()
         for k in list.indices {
             let cl = list[(startAt + k) % list.count]
-            if let s = await player(cl, id) { return s }
+            if let s = await player(cl, id, index: (startAt + k) % list.count) { return s }
         }
         return nil
     }
 
-    static func player(_ cl: YtClient, _ id: String) async -> YtStream? {
+    static func player(_ cl: YtClient, _ id: String, index: Int) async -> YtStream? {
         var client = cl.ctx
         client["clientName"] = cl.name; client["clientVersion"] = cl.version
         client["hl"] = "en"; client["gl"] = "US"
@@ -83,6 +81,7 @@ enum YtDirect {
                                    "contentCheckOk": true, "racyCheckOk": true]
         var req = URLRequest(url: URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")!)
         req.httpMethod = "POST"
+        req.timeoutInterval = 10 // Android: connect 8s / read 10s
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(cl.ua, forHTTPHeaderField: "User-Agent")
@@ -102,13 +101,18 @@ enum YtDirect {
         for f in fmts {
             let mime = f["mimeType"] as? String ?? ""
             let url = f["url"] as? String ?? ""
-            guard mime.hasPrefix("audio/mp4"), url.contains("googlevideo.com") || url.contains("invidious") || url.contains("latest_version") || url.contains("play.sh774.uk") || url.contains("googlevideo.com"), f["drmFamilies"] == nil else { continue }
-            let score = Int64(f["bitrate"] as? Int ?? 0)
+            // Android pick(): audio/*, AAC scored +1e9 over Opus, highest bitrate, no host whitelist.
+            // iOS deviation: AVPlayer cannot play Opus/webm, so AAC (audio/mp4) only.
+            guard mime.hasPrefix("audio/mp4"), !url.isEmpty, f["drmFamilies"] == nil else { continue }
+            let score: Int64 = 1_000_000_000 + Int64(f["bitrate"] as? Int ?? 0)
             if score > bestScore { best = f; bestScore = score }
         }
         guard let url = best?["url"] as? String else { lastDebug += "noaac "; return nil }
         let length = Double((j["videoDetails"] as? [String: Any])?["lengthSeconds"] as? String ?? "") ?? 0
-        return YtStream(url: url, ua: cl.ua, client: cl.name, duration: length)
+        let ttl = max(60, sd["expiresInSeconds"] as? Int ?? 6 * 3600) // Android Stream.expiresAtMs
+        let mime = (best?["mimeType"] as? String ?? "").components(separatedBy: ";").first ?? ""
+        return YtStream(url: url, ua: cl.ua, mime: mime, client: cl.name, clientIndex: index,
+                        expiresAtMs: Int64(Date().timeIntervalSince1970 * 1000) + Int64(ttl) * 1000, duration: length)
     }
 }
 
@@ -122,16 +126,16 @@ final class NativePlayer: NSObject {
     private var readySent = false
     private var ytId: String? = nil
     private var ytClient = 0
-    private var ytRetried = false
+    private var ytRetryAt: Date? = nil // Android: one 403 re-resolve, reset after 60s of ready
     private var pendingSeek: Double = -1
-    private var streamScale: Double = 1
+    private var wantPlay = false // Android playWhenReady: false on load, play() persists it
     private var expectedDuration: Double = 0
     // AVPlayer reports roughly double duration/position for these streams; scale by the
     // known track length from YouTube instead of guessing from the URL (the load URL is
     // niggun-yt:<id>, so it never contains "invidious"/"latest_version").
     private func scale() -> Double {
         if let d = player.currentItem?.duration.seconds, d.isFinite, expectedDuration > 30, d > expectedDuration * 1.4 { return d / expectedDuration }
-        return streamScale
+        return 1 // Android/ExoPlayer needs no scaling; never guess 2x from the URL
     }
     private var timeObserver: Any?
     private var statusObs: NSKeyValueObservation?
@@ -149,6 +153,12 @@ final class NativePlayer: NSObject {
             forInterval: CMTime(seconds: 1, preferredTimescale: 1), queue: .main) { [weak self] _ in
             guard let self, self.player.rate > 0 else { return }
             self.emit("pos", self.posMs(), self.durMs())
+            self.updateNowPlaying()
+        }
+        rateObs = player.observe(\.rate, options: [.new]) { [weak self] p, _ in
+            guard let self, p.currentItem != nil else { return }
+            if p.rate > 0 { self.emit("playing", self.posMs(), self.durMs()) }
+            else { self.emit("paused", self.posMs(), self.durMs()) }
             self.updateNowPlaying()
         }
         setupRemoteCommands()
@@ -174,16 +184,24 @@ final class NativePlayer: NSObject {
         }
     }
 
-    static func directStreamURL(_ raw: String) -> String { let s = raw.trimmingCharacters(in: .whitespacesAndNewlines); if s.hasPrefix("niggun-yt:") { return s }; let relay = s.contains("/api/audio/") || s.contains("audio.sh774.uk") || s.contains("latest_version"); if relay { if let comps = URLComponents(string: s), let id = comps.queryItems?.first(where: { $0.name == "id" })?.value, !id.isEmpty { return "niggun-yt:" + id }; if let r = s.range(of: "/api/audio/") { let id = String(s[r.upperBound...]).split(whereSeparator: { "/?#&".contains($0) }).first.map(String.init) ?? ""; if !id.isEmpty { return "niggun-yt:" + id } }; if let u = URL(string: s) { let parts = u.pathComponents.filter { $0 != "/" }; if let last = parts.last, last.count == 11 { return "niggun-yt:" + last } } }; return s }; static func isAllowedStreamURL(_ u: URL) -> Bool { let h = (u.host ?? "").lowercased(); if h.contains("googlevideo.com") || u.absoluteString.contains("invidious") || u.absoluteString.contains("latest_version") || u.absoluteString.contains("play.sh774.uk") { return true }; if u.scheme == "file" || u.scheme == "data" { return true }; return false }; func load(ch: String, seq: Int, url: String) {
-        owner = ch; curSeq = seq; readySent = false; ytRetried = false; pendingSeek = -1; streamScale = (url.lowercased().contains("invidious") || url.lowercased().contains("latest_version") || url.lowercased().contains("googlevideo.com")) ? 2 : 1; expectedDuration = 0
-        let direct = Self.directStreamURL(url); if direct.hasPrefix("niggun-yt:") {
-            let id = String(direct.dropFirst("niggun-yt:".count)); if artworkTrackId != id { artworkTrackId = id; artworkImage = nil; artworkURL = ""; loadArtwork("https://i.ytimg.com/vi/" + id + "/hqdefault.jpg", trackId: id) }
+    static func isRelayAudio(_ s: String) -> Bool { s.contains("/api/audio/") || s.contains("audio.sh774.uk") }
+    func load(ch: String, seq: Int, url: String) {
+        // Android JsBridge.load: niggun-yt needs a valid id; only http(s) otherwise; relay refused.
+        // latest_version/Invidious/googlevideo URLs pass through to the player as-is (no re-resolve loop).
+        owner = ch; curSeq = seq; readySent = false; ytRetryAt = nil; pendingSeek = -1; wantPlay = false; expectedDuration = 0
+        debug("load " + url)
+        if url.hasPrefix("niggun-yt:") {
+            let id = String(url.dropFirst("niggun-yt:".count))
+            guard YtDirect.validId(id) else { debug("bad id"); emit("error", 9001, 0); return }
+            if artworkTrackId != id { artworkTrackId = id; artworkImage = nil; artworkURL = ""; loadArtwork("https://i.ytimg.com/vi/" + id + "/hqdefault.jpg", trackId: id) }
             ytId = id; ytClient = 0
-            player.pause(); player.replaceCurrentItem(with: nil)
+            player.pause(); player.replaceCurrentItem(with: nil) // previous song stops now
             resolveYt(id: id, seq: seq, startClient: 0, pos: -1, play: nil)
-        } else if let u = URL(string: direct), Self.isAllowedStreamURL(u) {
+        } else if (url.hasPrefix("https://") || url.hasPrefix("http://")), !Self.isRelayAudio(url), let u = URL(string: url) {
             ytId = nil
             setItem(u, ua: nil, start: 0)
+        } else {
+            debug("load refused"); emit("error", 9001, 0)
         }
     }
 
@@ -194,16 +212,14 @@ final class NativePlayer: NSObject {
                 guard seq == self.curSeq, self.ytId == id else { return }
                 self.debug("yt resolve: " + YtDirect.lastDebug)
                 guard let r, let u = URL(string: r.url) else {
-                    // YouTube direct failed on-device: fall back to Invidious latest_version natively
-                    let inv = ["https://eu.yt.chocolatemoo53.com", "https://yt.chocolatemoo53.com", "https://invidious.schenkel.eti.br", "https://invidious.kemonomimi.nl", "https://echostreamz.com"]
-                    if let fu = URL(string: inv[0] + "/latest_version?id=" + id + "&itag=140") { self.streamScale = 2; self.setItem(fu, ua: nil, start: max(0, self.pendingSeek)); self.pendingSeek = -1; self.player.play(); return }
-                    self.emit("error", 9001, 0); return
+                    self.emit("error", 9001, 0); return // Android ERR_YT_RESOLVE: web UI falls back
                 }
-                self.ytClient = startClient; self.expectedDuration = r.duration
+                self.ytClient = r.clientIndex; self.expectedDuration = r.duration
+                self.debug("yt ok " + r.client + " " + r.mime)
                 let start = pos >= 0 ? pos : max(0, self.pendingSeek)
                 self.pendingSeek = -1
                 self.setItem(u, ua: r.ua, start: start)
-                if let play { play ? self.player.play() : self.player.pause() }
+                if let play { self.wantPlay = play }; if self.wantPlay { self.player.play() }
             }
         }
     }
@@ -216,27 +232,24 @@ final class NativePlayer: NSObject {
         statusObs = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             guard let self else { return }
             if item.status == .readyToPlay {
-                if !self.readySent { self.readySent = true; self.debug("ready durMs=" + String(self.durMs()) + " scale=" + String(self.scale()) + " exp=" + String(self.expectedDuration)); self.emit("ready", self.durMs(), 0) }
+                if let at = self.ytRetryAt, Date().timeIntervalSince(at) > 60 { self.ytRetryAt = nil }; if self.wantPlay { self.player.play() }; if !self.readySent { self.readySent = true; self.debug("ready durMs=" + String(self.durMs()) + " scale=" + String(self.scale()) + " exp=" + String(self.expectedDuration)); self.emit("ready", self.durMs(), 0) }
             } else if item.status == .failed {
                 self.debug("item failed: " + (item.error?.localizedDescription ?? "?"))
                 self.handleError()
             }
-        }
-        rateObs = player.observe(\.rate, options: [.new]) { [weak self] p, _ in
-            guard let self, p.currentItem != nil else { return }
-            if p.rate > 0 { self.emit("playing", self.posMs(), self.durMs()) }
-            else { self.emit("paused", self.posMs(), self.durMs()) }
-            self.updateNowPlaying()
         }
         player.replaceCurrentItem(with: item)
         if start > 0 { player.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }
     }
 
     private func handleError() {
-        if let id = ytId, !ytRetried {
-            ytRetried = true
+        // Android onPlayerError: re-resolve once, next client, only on IO bad HTTP status (403 expiry).
+        // AVPlayer does not expose the HTTP status reliably; treat item failure of a YT stream the same,
+        // but keep Android's once-per-song + 60s-reset guard and preserve position/playWhenReady.
+        if let id = ytId, ytRetryAt == nil {
+            ytRetryAt = Date()
             resolveYt(id: id, seq: curSeq, startClient: ytClient + 1,
-                      pos: player.currentTime().seconds, play: player.rate > 0)
+                      pos: max(0, player.currentTime().seconds), play: wantPlay)
             return
         }
         emit("error", 1, 0)
@@ -245,8 +258,10 @@ final class NativePlayer: NSObject {
     @objc private func failed(_ n: Notification) { handleError() }
 
     private func mine(_ ch: String, _ seq: Int) -> Bool { ch == owner && seq == curSeq }
-    func play(ch: String, seq: Int) { guard mine(ch, seq) else { return }; player.play() }
-    func pause(ch: String, seq: Int) { guard mine(ch, seq) else { return }; player.pause() }
+    func play(ch: String, seq: Int) { guard mine(ch, seq) else { return }; wantPlay = true; debug("play item=" + String(player.currentItem != nil))
+        if let d = player.currentItem?.duration.seconds, d.isFinite, d > 0, player.currentTime().seconds >= d - 0.5 { player.seek(to: .zero) }
+        player.play() }
+    func pause(ch: String, seq: Int) { guard mine(ch, seq) else { return }; wantPlay = false; player.pause() }
     func seek(ch: String, seq: Int, ms: Double) {
         guard mine(ch, seq) else { return }
         if ytId != nil && player.currentItem == nil { pendingSeek = ms / 1000 * scale() }
@@ -346,7 +361,7 @@ func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNa
         window.__niggunSeq = 0;
         window.NiggunNative = {
           apiBase: function(){ return "https://play.sh774.uk"; },
-          version: function(){ return "1.0.9"; },
+          version: function(){ return "1.0.10"; },
           ytDirect: function(){ return true; },
           load: function(ch, url){ var s = ++window.__niggunSeq;
             window.webkit.messageHandlers.niggun.postMessage({fn:"load", ch:ch, seq:s, url:String(url)}); return s; },
