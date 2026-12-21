@@ -23,7 +23,7 @@ jobs:
           grep -q 'play.sh774.uk' Niggun/NiggunApp.swift
           perl -0777 -pi -e 's{    sources: \[Niggun\]}{    sources:\n      - path: Niggun\n        excludes: ["web/**"]\n      - path: Niggun/web\n        type: folder}' project.yml
           ls -l Niggun/web
-          grep -n 'loadFileURL' Niggun/NiggunApp.swift
+          grep -n 'niggun-app://app/index.html' Niggun/NiggunApp.swift
           grep -n -A5 'sources:' project.yml
           grep -Eo '(href|src)="[^"]+"' Niggun/web/index.html | head -50
           grep -n 'radio-' Niggun/web/app.js | head
@@ -43,7 +43,7 @@ jobs:
           test -s Niggun/web/index.html
           grep -q 'window.fetch' Niggun/web/app.js
           grep -q 'https://play.sh774.uk' Niggun/web/app.js
-          grep -n 'loadFileURL' Niggun/NiggunApp.swift
+          grep -n 'niggun-app://app/index.html' Niggun/NiggunApp.swift
           head -c 300 Niggun/web/app.js; echo
           unzip -l Niggun.ipa
           unzip -l Niggun.ipa | grep -q 'Payload/Niggun.app/web/index.html'
@@ -51,7 +51,7 @@ jobs:
           unzip -p Niggun.ipa Payload/Niggun.app/web/app.js | grep -q 'window.fetch'
           unzip -p Niggun.ipa Payload/Niggun.app/Info.plist > /tmp/Niggun-Info.plist
           plutil -p /tmp/Niggun-Info.plist
-          test "$(plutil -extract CFBundleShortVersionString raw /tmp/Niggun-Info.plist)" = "1.0.11" && test "$(plutil -extract CFBundleVersion raw /tmp/Niggun-Info.plist)" = "11" && node scripts/verify_direct.js && curl -fsS https://play.sh774.uk/api/appcfg >/dev/null && curl -fsS 'https://play.sh774.uk/api/channels?v=3' >/dev/null && curl -fsS https://play.sh774.uk/api/playlists >/dev/null && echo IPA_SIZE=$(stat -f%z Niggun.ipa)
+          test "$(plutil -extract CFBundleShortVersionString raw /tmp/Niggun-Info.plist)" = "1.0.12" && test "$(plutil -extract CFBundleVersion raw /tmp/Niggun-Info.plist)" = "12" && node scripts/verify_direct.js && curl -fsS https://play.sh774.uk/api/appcfg >/dev/null && curl -fsS 'https://play.sh774.uk/api/channels?v=3' >/dev/null && curl -fsS https://play.sh774.uk/api/playlists >/dev/null && echo IPA_SIZE=$(stat -f%z Niggun.ipa)
       - uses: actions/upload-artifact@v4
         with:
           name: Niggun-ipa
@@ -59,4 +59,4 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create v1.0.11 Niggun.ipa --title "Niggun iOS v1.0.11" --notes "Unsigned IPA for sideloading" || gh release upload v1.0.11 Niggun.ipa --clobber
+        run: gh release create v1.0.12 Niggun.ipa --title "Niggun iOS v1.0.12" --notes "Unsigned IPA for sideloading" || gh release upload v1.0.12 Niggun.ipa --clobber
