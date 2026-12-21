@@ -347,21 +347,75 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     }
 }
 
+
+// 1.0.12: serve bundled web/ over niggun-app://app/ (Android ApiProxy local-origin parity).
+// file:// gave blank content (1.0.2 and 1.0.11): ES modules/fetch/origin restrictions.
+final class BundledWebSchemeHandler: NSObject, WKURLSchemeHandler {
+    static let scheme = "niggun-app"
+    private static let mime: [String: String] = [
+        "html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8",
+        "mjs": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8",
+        "json": "application/json; charset=utf-8", "webmanifest": "application/manifest+json",
+        "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp",
+        "svg": "image/svg+xml", "ico": "image/x-icon", "gif": "image/gif",
+        "mp3": "audio/mpeg", "m4a": "audio/mp4", "woff": "font/woff", "woff2": "font/woff2",
+        "ttf": "font/ttf", "txt": "text/plain; charset=utf-8",
+    ]
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url,
+              let webRoot = Bundle.main.url(forResource: "web", withExtension: nil) else {
+            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist)); return
+        }
+        var rel = url.path.removingPercentEncoding ?? url.path
+        if rel.hasPrefix("/") { rel.removeFirst() }
+        if rel.isEmpty { rel = "index.html" }
+        let rootPath = webRoot.standardizedFileURL.path
+        var fileURL = webRoot.appendingPathComponent(rel).standardizedFileURL
+        // Path traversal guard: resolved file must stay inside bundled web/
+        guard fileURL.path == rootPath || fileURL.path.hasPrefix(rootPath + "/") else {
+            urlSchemeTask.didFailWithError(URLError(.noPermissionsToReadFile)); return
+        }
+        var isDir: ObjCBool = false
+        if !FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isDir) || isDir.boolValue {
+            // SPA fallback: extensionless paths serve index.html; missing assets 404
+            if (rel as NSString).pathExtension.isEmpty {
+                fileURL = webRoot.appendingPathComponent("index.html")
+            } else {
+                let resp = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Content-Type": "text/plain"])!
+                urlSchemeTask.didReceive(resp); urlSchemeTask.didReceive(Data("not found".utf8)); urlSchemeTask.didFinish(); return
+            }
+        }
+        guard let data = try? Data(contentsOf: fileURL) else {
+            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist)); return
+        }
+        let type = Self.mime[fileURL.pathExtension.lowercased()] ?? "application/octet-stream"
+        let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                   headerFields: ["Content-Type": type,
+                                                  "Content-Length": String(data.count),
+                                                  "Cache-Control": "no-cache"])!
+        urlSchemeTask.didReceive(resp); urlSchemeTask.didReceive(data); urlSchemeTask.didFinish()
+    }
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+}
+
 final class WebViewCoordinator: NSObject, WKNavigationDelegate { var didFallback = false; func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
     let u = navigationAction.request.url?.absoluteString.lowercased() ?? ""
     if u.contains("youtube.com") || u.contains("youtu.be") { decisionHandler(.cancel); return }
     decisionHandler(.allow)
 }
-func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fallback(webView) }; func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fallback(webView) }; func fallback(_ webView: WKWebView) { if didFallback { return }; didFallback = true; if let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web") { webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent()) } } }; struct WebView: UIViewRepresentable { func makeCoordinator() -> WebViewCoordinator { WebViewCoordinator() }
+func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fallback(webView) }; func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fallback(webView) }; func fallback(_ webView: WKWebView) { if didFallback { return }; didFallback = true; webView.load(URLRequest(url: URL(string: "niggun-app://app/index.html")!)) } }; struct WebView: UIViewRepresentable { func makeCoordinator() -> WebViewCoordinator { WebViewCoordinator() }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(BundledWebSchemeHandler(), forURLScheme: BundledWebSchemeHandler.scheme)
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         let shim = """
         window.__niggunSeq = 0;
+        try { Object.defineProperty(navigator, "serviceWorker", { value: undefined, configurable: true }); } catch (e) {}
         window.NiggunNative = {
           apiBase: function(){ return "https://play.sh774.uk"; },
-          version: function(){ return "1.0.11"; },
+          version: function(){ return "1.0.12"; },
           ytDirect: function(){ return true; },
           load: function(ch, url){ var s = ++window.__niggunSeq;
             window.webkit.messageHandlers.niggun.postMessage({fn:"load", ch:ch, seq:s, url:String(url)}); return s; },
@@ -392,11 +446,11 @@ NotificationCenter.default.addObserver(forName: Notification.Name("NiggunOpenPla
 NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak view] _ in view?.evaluateJavaScript("setTimeout(function(){window.__niggunOpenPlayer&&window.__niggunOpenPlayer()},80)") }
         view.allowsBackForwardNavigationGestures = true
         NativePlayer.shared.webView = view
-        // 1.0.11 (Android parity): load the BUNDLED patched web UI first (nativeYt/__niggunAudio);
-        // the live site has no native patches and falls back to the YouTube iframe. API calls
-        // still go to https://play.sh774.uk via the bridge fetch intercept.
-        if let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web") {
-            view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        // 1.0.12 (Android parity): load the BUNDLED patched web UI first (nativeYt/__niggunAudio)
+        // over niggun-app://app/ via BundledWebSchemeHandler — file:// renders blank.
+        // API calls still go to https://play.sh774.uk via the bridge fetch intercept.
+        if Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web") != nil {
+            view.load(URLRequest(url: URL(string: "niggun-app://app/index.html")!))
         } else {
             view.load(URLRequest(url: URL(string: "https://play.sh774.uk")!))
         }
