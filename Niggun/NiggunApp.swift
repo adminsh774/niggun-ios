@@ -164,7 +164,7 @@ final class NativePlayer: NSObject {
         setupRemoteCommands()
     }
 
-    private func posMs() -> Int64 { Int64(player.currentTime().seconds * 1000 / scale()) }
+    private func posMs() -> Int64 { Int64(player.currentTime().seconds * 1000) }
     private func durMs() -> Int64 {
         guard let d = player.currentItem?.duration.seconds, d.isFinite else { return -1 }
         return Int64(d * 1000 / scale())
@@ -264,8 +264,8 @@ final class NativePlayer: NSObject {
     func pause(ch: String, seq: Int) { guard mine(ch, seq) else { return }; wantPlay = false; player.pause() }
     func seek(ch: String, seq: Int, ms: Double) {
         guard mine(ch, seq) else { return }
-        if ytId != nil && player.currentItem == nil { pendingSeek = ms / 1000 * scale() }
-        else { let t = ms / 1000 * scale(); debug("seek ms=" + String(Int(ms)) + " t=" + String(t)); player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] ok in self?.debug("seek done ok=" + String(ok) + " pos=" + String(self?.posMs() ?? -1)) } }
+        if ytId != nil && player.currentItem == nil { pendingSeek = ms / 1000 }
+        else { let t = ms / 1000; debug("seek ms=" + String(Int(ms)) + " t=" + String(t)); player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] ok in self?.debug("seek done ok=" + String(ok) + " pos=" + String(self?.posMs() ?? -1)) } }
     }
     func stop(ch: String, seq: Int) {
         guard mine(ch, seq) else { return }
@@ -289,7 +289,7 @@ final class NativePlayer: NSObject {
     }
     private func updateNowPlaying() {
         var info = meta; if let img = artworkImage { info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: img.size) { _ in img } }
-        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentTime().seconds / scale()
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentTime().seconds
         if let d = player.currentItem?.duration.seconds, d.isFinite { info[MPMediaItemPropertyPlaybackDuration] = d / scale() }
         info[MPNowPlayingInfoPropertyPlaybackRate] = player.rate
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info; MPNowPlayingInfoCenter.default().playbackState = player.rate > 0 ? .playing : .paused
@@ -310,7 +310,7 @@ final class NativePlayer: NSObject {
         c.skipBackwardCommand.addTarget { [weak self] _ in self?.action("seekbackward"); return .success }
         c.changePlaybackPositionCommand.addTarget { [weak self] e in
             guard let self, let e = e as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            self.player.seek(to: CMTime(seconds: e.positionTime * scale(), preferredTimescale: 600)); return .success
+            self.player.seek(to: CMTime(seconds: e.positionTime, preferredTimescale: 600)); return .success
         }
     }
 }
@@ -348,7 +348,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 }
 
 
-// 1.0.14: serve bundled web/ over niggun-app://app/ (Android ApiProxy local-origin parity).
+// 1.0.15: serve bundled web/ over niggun-app://app/ (Android ApiProxy local-origin parity).
 // file:// gave blank content (1.0.2 and 1.0.11): ES modules/fetch/origin restrictions.
 final class BundledWebSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "niggun-app"
@@ -415,7 +415,7 @@ func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNa
         try { Object.defineProperty(navigator, "serviceWorker", { value: undefined, configurable: true }); } catch (e) {}
         window.NiggunNative = {
           apiBase: function(){ return "https://play.sh774.uk"; },
-          version: function(){ return "1.0.14"; },
+          version: function(){ return "1.0.15"; },
           ytDirect: function(){ return true; },
           load: function(ch, url){ var s = ++window.__niggunSeq;
             window.webkit.messageHandlers.niggun.postMessage({fn:"load", ch:ch, seq:s, url:String(url)}); return s; },
@@ -446,7 +446,7 @@ NotificationCenter.default.addObserver(forName: Notification.Name("NiggunOpenPla
 NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak view] _ in view?.evaluateJavaScript("setTimeout(function(){window.__niggunOpenPlayer&&window.__niggunOpenPlayer()},80)") }
         view.allowsBackForwardNavigationGestures = true
         NativePlayer.shared.webView = view
-        // 1.0.14 (Android parity): load the BUNDLED patched web UI first (nativeYt/__niggunAudio)
+        // 1.0.15 (Android parity): load the BUNDLED patched web UI first (nativeYt/__niggunAudio)
         // over niggun-app://app/ via BundledWebSchemeHandler — file:// renders blank.
         // API calls still go to https://play.sh774.uk via the bridge fetch intercept.
         if Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web") != nil {
