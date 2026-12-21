@@ -27,7 +27,7 @@ jobs:
           grep -n -A5 'sources:' project.yml
           grep -Eo '(href|src)="[^"]+"' Niggun/web/index.html | head -50
           grep -n 'radio-' Niggun/web/app.js | head
-          test -s Niggun/web/index.html && test -s Niggun/web/app.js && test -s Niggun/web/styles.css && python3 scripts/direct_bundle.py && node --check Niggun/web/app.js && grep -qi invidious Niggun/web/app.js && grep -q durScale Niggun/web/app.js # direct-only bundle
+          test -s Niggun/web/index.html && test -s Niggun/web/app.js && test -s Niggun/web/styles.css && node scripts/patch_web.mjs && node --check Niggun/web/app.js && grep -q nativeYt Niggun/web/app.js && grep -q __niggunAudio Niggun/web/app.js && grep -qi invidious Niggun/web/app.js # Android sync_web patched bundle
       - name: Generate project
         run: xcodegen generate
       - name: Build unsigned app
@@ -51,7 +51,7 @@ jobs:
           unzip -p Niggun.ipa Payload/Niggun.app/web/app.js | grep -q 'window.fetch'
           unzip -p Niggun.ipa Payload/Niggun.app/Info.plist > /tmp/Niggun-Info.plist
           plutil -p /tmp/Niggun-Info.plist
-          test "$(plutil -extract CFBundleShortVersionString raw /tmp/Niggun-Info.plist)" = "1.0.10" && test "$(plutil -extract CFBundleVersion raw /tmp/Niggun-Info.plist)" = "10" && node scripts/verify_direct.js && curl -fsS https://play.sh774.uk/api/appcfg >/dev/null && curl -fsS 'https://play.sh774.uk/api/channels?v=3' >/dev/null && curl -fsS https://play.sh774.uk/api/playlists >/dev/null && echo IPA_SIZE=$(stat -f%z Niggun.ipa)
+          test "$(plutil -extract CFBundleShortVersionString raw /tmp/Niggun-Info.plist)" = "1.0.11" && test "$(plutil -extract CFBundleVersion raw /tmp/Niggun-Info.plist)" = "11" && node scripts/verify_direct.js && curl -fsS https://play.sh774.uk/api/appcfg >/dev/null && curl -fsS 'https://play.sh774.uk/api/channels?v=3' >/dev/null && curl -fsS https://play.sh774.uk/api/playlists >/dev/null && echo IPA_SIZE=$(stat -f%z Niggun.ipa)
       - uses: actions/upload-artifact@v4
         with:
           name: Niggun-ipa
@@ -59,4 +59,4 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create v1.0.10 Niggun.ipa --title "Niggun iOS v1.0.10" --notes "Unsigned IPA for sideloading" || gh release upload v1.0.10 Niggun.ipa --clobber
+        run: gh release create v1.0.11 Niggun.ipa --title "Niggun iOS v1.0.11" --notes "Unsigned IPA for sideloading" || gh release upload v1.0.11 Niggun.ipa --clobber
