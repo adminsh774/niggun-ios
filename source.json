@@ -15,6 +15,13 @@
       "iconURL": "https://play.sh774.uk/icon-512.png",
       "versions": [
         {
+          "version": "1.0.12",
+          "date": "2026-12-21T13:13:38Z",
+          "localizedDescription": "Bundled patched web UI served locally via custom scheme, like Android APK.",
+          "downloadURL": "https://github.com/adminsh774/niggun-ios/releases/download/v1.0.12/Niggun.ipa",
+          "size": 534492
+        },
+        {
           "version": "1.0.11",
           "date": "2026-12-21T12:45:42Z",
           "localizedDescription": "Loads bundled patched web UI locally like Android APK; native player playback.",
