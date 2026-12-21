@@ -12,8 +12,11 @@ assert(swift.includes('isRelayAudio') && swift.includes('emit("error", 9001'), '
 assert(swift.includes('VISIONOS') && swift.includes('IOS_PRODUCER') && !swift.includes('ANDROID_VR'), 'Swift clients = Android BUILT_IN only');
 assert(swift.includes('timeoutInterval = 10') && swift.includes('timeoutInterval = 4'), 'Swift timeouts match Android');
 assert(swift.includes('wantPlay = false; expectedDuration'), 'load does not autoplay (Android playWhenReady=false)');
-assert(swift.includes('1.0.11'), 'version 1.0.11');
+assert(swift.includes('1.0.12'), 'version 1.0.12');
 assert(swift.includes('BUNDLED patched web UI first'), 'bundled patched web UI loads first (Android parity)');
+assert(swift.includes('WKURLSchemeHandler') && swift.includes('niggun-app://app/index.html') && swift.includes('setURLSchemeHandler'), 'bundled web served via niggun-app scheme handler');
+assert(!swift.includes('loadFileURL'), 'no loadFileURL first-load (blank under file://)');
+assert(swift.includes('hasPrefix(rootPath'), 'scheme handler path traversal guard');
 const patchWeb = fs.readFileSync('scripts/patch_web.mjs', 'utf8');
 assert(patchWeb.includes('nativeYt') && patchWeb.includes('__niggunAudio') && patchWeb.includes('niggun-yt:'), 'patch_web.mjs applies Android nativeYt patch');
 if (fs.existsSync('Niggun/web/app.js')) { const web = fs.readFileSync('Niggun/web/app.js', 'utf8'); assert(web.includes('nativeYt') && web.includes('__niggunAudio'), 'bundled app.js contains nativeYt/__niggunAudio'); }
