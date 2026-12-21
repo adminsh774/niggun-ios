@@ -15,6 +15,13 @@
       "iconURL": "https://play.sh774.uk/icon-512.png",
       "versions": [
         {
+          "version": "1.0.11",
+          "date": "2026-12-21T12:45:42Z",
+          "localizedDescription": "Loads bundled patched web UI locally like Android APK; native player playback.",
+          "downloadURL": "https://github.com/adminsh774/niggun-ios/releases/download/v1.0.11/Niggun.ipa",
+          "size": 526365
+        },
+        {
           "version": "1.0.10",
           "date": "2026-12-21T12:21:08Z",
           "localizedDescription": "Android APK playback code ported: YtDirect clients, load/play sequencing, fallback.",
