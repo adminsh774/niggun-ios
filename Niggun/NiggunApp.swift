@@ -361,7 +361,7 @@ func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNa
         window.__niggunSeq = 0;
         window.NiggunNative = {
           apiBase: function(){ return "https://play.sh774.uk"; },
-          version: function(){ return "1.0.10"; },
+          version: function(){ return "1.0.11"; },
           ytDirect: function(){ return true; },
           load: function(ch, url){ var s = ++window.__niggunSeq;
             window.webkit.messageHandlers.niggun.postMessage({fn:"load", ch:ch, seq:s, url:String(url)}); return s; },
@@ -392,7 +392,14 @@ NotificationCenter.default.addObserver(forName: Notification.Name("NiggunOpenPla
 NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak view] _ in view?.evaluateJavaScript("setTimeout(function(){window.__niggunOpenPlayer&&window.__niggunOpenPlayer()},80)") }
         view.allowsBackForwardNavigationGestures = true
         NativePlayer.shared.webView = view
-        view.load(URLRequest(url: URL(string: "https://play.sh774.uk")!))
+        // 1.0.11 (Android parity): load the BUNDLED patched web UI first (nativeYt/__niggunAudio);
+        // the live site has no native patches and falls back to the YouTube iframe. API calls
+        // still go to https://play.sh774.uk via the bridge fetch intercept.
+        if let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web") {
+            view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        } else {
+            view.load(URLRequest(url: URL(string: "https://play.sh774.uk")!))
+        }
         return view
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
