@@ -12,7 +12,11 @@ assert(swift.includes('isRelayAudio') && swift.includes('emit("error", 9001'), '
 assert(swift.includes('VISIONOS') && swift.includes('IOS_PRODUCER') && !swift.includes('ANDROID_VR'), 'Swift clients = Android BUILT_IN only');
 assert(swift.includes('timeoutInterval = 10') && swift.includes('timeoutInterval = 4'), 'Swift timeouts match Android');
 assert(swift.includes('wantPlay = false; expectedDuration'), 'load does not autoplay (Android playWhenReady=false)');
-assert(swift.includes('1.0.10'), 'version 1.0.10');
+assert(swift.includes('1.0.11'), 'version 1.0.11');
+assert(swift.includes('BUNDLED patched web UI first'), 'bundled patched web UI loads first (Android parity)');
+const patchWeb = fs.readFileSync('scripts/patch_web.mjs', 'utf8');
+assert(patchWeb.includes('nativeYt') && patchWeb.includes('__niggunAudio') && patchWeb.includes('niggun-yt:'), 'patch_web.mjs applies Android nativeYt patch');
+if (fs.existsSync('Niggun/web/app.js')) { const web = fs.readFileSync('Niggun/web/app.js', 'utf8'); assert(web.includes('nativeYt') && web.includes('__niggunAudio'), 'bundled app.js contains nativeYt/__niggunAudio'); }
 const VIDEO = 'iqp2iNHz-L8';
 const BUILTIN = [
   { name: 'VISIONOS', version: '1.02', id: '101', ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15', ctx: { deviceMake: 'Apple', deviceModel: 'RealityDevice17,1', osName: 'visionOS', osVersion: '26.5.23O471' } },
