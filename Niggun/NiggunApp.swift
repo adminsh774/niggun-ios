@@ -348,7 +348,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 }
 
 
-// 1.0.13: serve bundled web/ over niggun-app://app/ (Android ApiProxy local-origin parity).
+// 1.0.14: serve bundled web/ over niggun-app://app/ (Android ApiProxy local-origin parity).
 // file:// gave blank content (1.0.2 and 1.0.11): ES modules/fetch/origin restrictions.
 final class BundledWebSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "niggun-app"
@@ -415,7 +415,7 @@ func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNa
         try { Object.defineProperty(navigator, "serviceWorker", { value: undefined, configurable: true }); } catch (e) {}
         window.NiggunNative = {
           apiBase: function(){ return "https://play.sh774.uk"; },
-          version: function(){ return "1.0.13"; },
+          version: function(){ return "1.0.14"; },
           ytDirect: function(){ return true; },
           load: function(ch, url){ var s = ++window.__niggunSeq;
             window.webkit.messageHandlers.niggun.postMessage({fn:"load", ch:ch, seq:s, url:String(url)}); return s; },
@@ -446,7 +446,7 @@ NotificationCenter.default.addObserver(forName: Notification.Name("NiggunOpenPla
 NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak view] _ in view?.evaluateJavaScript("setTimeout(function(){window.__niggunOpenPlayer&&window.__niggunOpenPlayer()},80)") }
         view.allowsBackForwardNavigationGestures = true
         NativePlayer.shared.webView = view
-        // 1.0.13 (Android parity): load the BUNDLED patched web UI first (nativeYt/__niggunAudio)
+        // 1.0.14 (Android parity): load the BUNDLED patched web UI first (nativeYt/__niggunAudio)
         // over niggun-app://app/ via BundledWebSchemeHandler — file:// renders blank.
         // API calls still go to https://play.sh774.uk via the bridge fetch intercept.
         if Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web") != nil {
