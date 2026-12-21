@@ -67,6 +67,8 @@
   Object.defineProperty(P, "ended", { get: function () { return this._ended; } });
   Object.defineProperty(P, "readyState", { get: function () { return this._ready ? 4 : 0; } });
   Object.defineProperty(P, "duration", { get: function () { return this._dur; } });
+  Object.defineProperty(P, "seekable", { get: function () { var d = isFinite(this._dur) ? this._dur : 0; return { length: d > 0 ? 1 : 0, start: function () { return 0; }, end: function () { return d; } }; } });
+  Object.defineProperty(P, "buffered", { get: function () { var d = isFinite(this._dur) ? this._dur : 0; return { length: d > 0 ? 1 : 0, start: function () { return 0; }, end: function () { return d; } }; } });
   Object.defineProperty(P, "currentTime", {
     get: function () {
       var t = this._t;
