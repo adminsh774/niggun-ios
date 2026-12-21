@@ -25,7 +25,7 @@
   function abs(u) {
     if (!u) return "";
     u = String(u);
-    var relay = String(u).match(/\/api\/audio\/([A-Za-z0-9_-]{6,})/) || String(u).match(/^https?:\/\/audio\.sh774\.uk\/(?:[^/?#]+\/)*([A-Za-z0-9_-]{11})(?:[?#]|$)/i) || String(u).match(/[?&]id=([A-Za-z0-9_-]{11})/); if (relay && (/\/api\/audio\//.test(u) || /audio\.sh774\.uk/i.test(u))) return "niggun-yt:" + relay[1]; if (/latest_version/.test(u)) { var inv = String(u).match(/[?&]id=([A-Za-z0-9_-]{11})/); if (inv) return "niggun-yt:" + inv[1]; } // v1.0.9: never the Niggun relay
+    if (/\/api\/audio\//.test(u) || /^https?:\/\/audio\.sh774\.uk\//i.test(u)) return ""; // Android abs(): never the Niggun relay; latest_version passes through
     if (/^data:/i.test(u) || /^blob:/i.test(u) || /^niggun-yt:/.test(u)) return u; if (/^\/\//.test(u)) return "https:" + u; // niggun-yt:<id> = YouTube audio fetched by the phone itself
     try {
       var x = new URL(u, location.href);
@@ -192,4 +192,6 @@
 
 window.__niggunOpenPlayer=function(){try{var b=document.querySelector('[aria-label="Open player"]');if(b){b.click();return true;}var m=document.querySelector('#mini');if(m){m.click();return true;}}catch(e){}return false;};
 
-window.__niggunDebug=function(m){try{var d=document.getElementById('niggun-debug');if(!d){d=document.createElement('div');d.id='niggun-debug';d.style.cssText='position:fixed;left:8px;bottom:90px;z-index:99999;background:rgba(0,0,0,.8);color:#0f0;font:11px monospace;padding:6px 8px;border-radius:8px;max-width:90vw;word-break:break-all';document.body.appendChild(d);}d.textContent=m;}catch(e){}};
+window.__niggunDebug=function(m){try{var d=document.getElementById('niggun-debug');if(!d){d=document.createElement('div');d.id='niggun-debug';d.style.cssText='position:fixed;left:8px;top:60px;z-index:2147483647;background:rgba(0,0,0,.88);color:#0f0;font:12px monospace;padding:8px;border-radius:8px;max-width:92vw;word-break:break-all;pointer-events:none;white-space:pre-wrap';(document.documentElement||document.body).appendChild(d);}d.textContent=(d.textContent?d.textContent+"\n":"")+m;d.textContent=d.textContent.split("\n").slice(-6).join("\n");}catch(e){}};
+/* 1.0.10: never open a YouTube video window/PiP in the audio app */
+try{var killYt=function(){try{document.querySelectorAll('iframe[src*="youtube.com"],iframe[src*="youtu.be"],video').forEach(function(e){if(e.tagName==="VIDEO"&&e.closest&&e.closest('#niggun-debug'))return;e.remove();});}catch(e){}};new MutationObserver(killYt).observe(document.documentElement,{childList:true,subtree:true});setInterval(killYt,1000);}catch(e){}
