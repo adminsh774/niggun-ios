@@ -15,6 +15,13 @@
       "iconURL": "https://play.sh774.uk/icon-512.png",
       "versions": [
         {
+          "version": "1.0.10",
+          "date": "2026-12-21T12:21:08Z",
+          "localizedDescription": "Android APK playback code ported: YtDirect clients, load/play sequencing, fallback.",
+          "downloadURL": "https://github.com/adminsh774/niggun-ios/releases/download/v1.0.10/Niggun.ipa",
+          "size": 525413
+        },
+        {
           "version": "1.0.9",
           "date": "2026-12-20T11:30:33Z",
           "localizedDescription": "Diagnostic build: on-screen native debug line.",
