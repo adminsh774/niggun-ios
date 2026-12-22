@@ -194,6 +194,6 @@
 
 window.__niggunOpenPlayer=function(){try{var b=document.querySelector('[aria-label="Open player"]');if(b){b.click();return true;}var m=document.querySelector('#mini');if(m){m.click();return true;}}catch(e){}return false;};
 
-window.__niggunDebug=function(m){try{var d=document.getElementById('niggun-debug');if(!d){d=document.createElement('div');d.id='niggun-debug';d.style.cssText='position:fixed;left:8px;top:60px;z-index:2147483647;background:rgba(0,0,0,.88);color:#0f0;font:12px monospace;padding:8px;border-radius:8px;max-width:92vw;word-break:break-all;pointer-events:none;white-space:pre-wrap';(document.documentElement||document.body).appendChild(d);}d.textContent=(d.textContent?d.textContent+"\n":"")+m;d.textContent=d.textContent.split("\n").slice(-6).join("\n");}catch(e){}};
+window.__niggunDebug=function(m){}; // 1.0.17: debug overlay removed
 /* 1.0.10: never open a YouTube video window/PiP in the audio app */
 try{var killYt=function(){try{document.querySelectorAll('iframe[src*="youtube.com"],iframe[src*="youtu.be"],video').forEach(function(e){if(e.tagName==="VIDEO"&&e.closest&&e.closest('#niggun-debug'))return;e.remove();});}catch(e){}};new MutationObserver(killYt).observe(document.documentElement,{childList:true,subtree:true});setInterval(killYt,1000);}catch(e){}
