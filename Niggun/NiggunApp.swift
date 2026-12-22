@@ -124,6 +124,7 @@ final class NativePlayer: NSObject {
     private var owner = ""
     private var curSeq = 0
     private var readySent = false
+    private var endedSent = false // 1.0.16: AVPlayer duration is doubled, DidPlayToEnd never fires at real end
     private var ytId: String? = nil
     private var ytClient = 0
     private var ytRetryAt: Date? = nil // Android: one 403 re-resolve, reset after 60s of ready
@@ -152,6 +153,9 @@ final class NativePlayer: NSObject {
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 1, preferredTimescale: 1), queue: .main) { [weak self] _ in
             guard let self, self.player.rate > 0 else { return }
+            if !self.endedSent, self.expectedDuration > 30, self.player.currentTime().seconds >= self.expectedDuration - 0.5 {
+                self.endedSent = true; self.player.pause(); self.debug("ended at real duration"); self.emit("ended", 0, 0); return
+            }
             self.emit("pos", self.posMs(), self.durMs())
             self.updateNowPlaying()
         }
@@ -188,7 +192,7 @@ final class NativePlayer: NSObject {
     func load(ch: String, seq: Int, url: String) {
         // Android JsBridge.load: niggun-yt needs a valid id; only http(s) otherwise; relay refused.
         // latest_version/Invidious/googlevideo URLs pass through to the player as-is (no re-resolve loop).
-        owner = ch; curSeq = seq; readySent = false; ytRetryAt = nil; pendingSeek = -1; wantPlay = false; expectedDuration = 0
+        owner = ch; curSeq = seq; readySent = false; endedSent = false; ytRetryAt = nil; pendingSeek = -1; wantPlay = false; expectedDuration = 0
         debug("load " + url)
         if url.hasPrefix("niggun-yt:") {
             let id = String(url.dropFirst("niggun-yt:".count))
@@ -348,7 +352,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 }
 
 
-// 1.0.15: serve bundled web/ over niggun-app://app/ (Android ApiProxy local-origin parity).
+// 1.0.16: serve bundled web/ over niggun-app://app/ (Android ApiProxy local-origin parity).
 // file:// gave blank content (1.0.2 and 1.0.11): ES modules/fetch/origin restrictions.
 final class BundledWebSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "niggun-app"
@@ -415,7 +419,7 @@ func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNa
         try { Object.defineProperty(navigator, "serviceWorker", { value: undefined, configurable: true }); } catch (e) {}
         window.NiggunNative = {
           apiBase: function(){ return "https://play.sh774.uk"; },
-          version: function(){ return "1.0.15"; },
+          version: function(){ return "1.0.16"; },
           ytDirect: function(){ return true; },
           load: function(ch, url){ var s = ++window.__niggunSeq;
             window.webkit.messageHandlers.niggun.postMessage({fn:"load", ch:ch, seq:s, url:String(url)}); return s; },
@@ -446,7 +450,7 @@ NotificationCenter.default.addObserver(forName: Notification.Name("NiggunOpenPla
 NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak view] _ in view?.evaluateJavaScript("setTimeout(function(){window.__niggunOpenPlayer&&window.__niggunOpenPlayer()},80)") }
         view.allowsBackForwardNavigationGestures = true
         NativePlayer.shared.webView = view
-        // 1.0.15 (Android parity): load the BUNDLED patched web UI first (nativeYt/__niggunAudio)
+        // 1.0.16 (Android parity): load the BUNDLED patched web UI first (nativeYt/__niggunAudio)
         // over niggun-app://app/ via BundledWebSchemeHandler — file:// renders blank.
         // API calls still go to https://play.sh774.uk via the bridge fetch intercept.
         if Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web") != nil {
