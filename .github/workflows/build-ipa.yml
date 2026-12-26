@@ -14,9 +14,10 @@ jobs:
           set -euo pipefail
           mkdir -p Niggun/web
           cd Niggun/web
-          for f in index.html app.js styles.css icon.svg icon-180.png icon-192.png icon-512.png manifest.webmanifest artists24.json icons.js queue.js account.js i18n.js radio-jms.webp radio-chabad.webp radio-kolplay.webp radio-kcm.webp radio-nsn.webp; do curl -fsSL "https://play.sh774.uk/$f" -o "$f"; done
+          for f in index.html app.js styles.css small.css desktop.css desktop.js kbnav.js f10-progress.js f10-mix.js f10-lock.js f10-pods.js f10-profiles.js f10-auto.js icon.svg icon-180.png icon-192.png icon-512.png manifest.webmanifest artists24.json icons.js queue.js account.js i18n.js radio-jms.webp radio-chabad.webp radio-kolplay.webp radio-kcm.webp radio-nsn.webp; do curl -fsSL "https://play.sh774.uk/$f" -o "$f"; done
           perl -pi -e 's{https://play\.sh774\.uk/}{}g; s{(href|src)="/([^"]+?)"}{$1="$2"}g; s{(\.(?:css|js|json|webmanifest|png|svg))\?v=[^"\x27 ]*}{$1}g' index.html
           perl -pi -e 's{"/(radio-|icon-|artists24)}{"$1}g; s{(\.(?:js|json|css|webmanifest))\?v=[^"\x27]*}{$1}g' app.js
+          perl -pi -e 's{(\.(?:js|json|css|webmanifest))\?v=[^"\x27]*}{$1}g' icons.js queue.js account.js i18n.js desktop.js kbnav.js f10-*.js # 1.0.18: one URL per module (i18n loaded once)
           perl -pi -e 's{"/}{"}g' manifest.webmanifest
           cd ../..
           perl -0777 -pi -e 's{\A}{const _f=window.fetch;window.fetch=(u,o)=>_f(typeof u==="string"&&u.startsWith("/api/")?"https://play.sh774.uk"+u:u,o);\n}' Niggun/web/app.js
@@ -51,7 +52,7 @@ jobs:
           unzip -p Niggun.ipa Payload/Niggun.app/web/app.js | grep -q 'window.fetch'
           unzip -p Niggun.ipa Payload/Niggun.app/Info.plist > /tmp/Niggun-Info.plist
           plutil -p /tmp/Niggun-Info.plist
-          test "$(plutil -extract CFBundleShortVersionString raw /tmp/Niggun-Info.plist)" = "1.0.17" && test "$(plutil -extract CFBundleVersion raw /tmp/Niggun-Info.plist)" = "17" && node scripts/verify_direct.js && curl -fsS https://play.sh774.uk/api/appcfg >/dev/null && curl -fsS 'https://play.sh774.uk/api/channels?v=3' >/dev/null && curl -fsS https://play.sh774.uk/api/playlists >/dev/null && echo IPA_SIZE=$(stat -f%z Niggun.ipa)
+          test "$(plutil -extract CFBundleShortVersionString raw /tmp/Niggun-Info.plist)" = "1.0.18" && test "$(plutil -extract CFBundleVersion raw /tmp/Niggun-Info.plist)" = "18" && node scripts/verify_direct.js && curl -fsS https://play.sh774.uk/api/appcfg >/dev/null && curl -fsS 'https://play.sh774.uk/api/channels?v=3' >/dev/null && curl -fsS https://play.sh774.uk/api/playlists >/dev/null && echo IPA_SIZE=$(stat -f%z Niggun.ipa)
       - uses: actions/upload-artifact@v4
         with:
           name: Niggun-ipa
@@ -59,4 +60,4 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create v1.0.17 Niggun.ipa --title "Niggun iOS v1.0.17" --notes "Unsigned IPA for sideloading" || gh release upload v1.0.17 Niggun.ipa --clobber
+        run: gh release create v1.0.18 Niggun.ipa --title "Niggun iOS v1.0.18" --notes "Unsigned IPA for sideloading" || gh release upload v1.0.18 Niggun.ipa --clobber
