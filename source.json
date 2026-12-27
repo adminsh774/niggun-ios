@@ -16,14 +16,14 @@
       "versions": [
         {
           "version": "1.0.20",
-          "date": "Sun 2026-12-27 9:06 AM IST (UTC+02:00)",
+          "date": "2026-12-27T07:06:00Z",
           "localizedDescription": "Niggun 2026.12.27.4: video plays in the app; full screen when installed with SideStore; opening the app no longer stops other music; resumes after a call; song share menu: Share Song + Share from (time); dark blob at the top of the screen removed.",
           "downloadURL": "https://github.com/adminsh774/niggun-ios/releases/download/v1.0.20/Niggun.ipa",
           "size": 626389
         },
         {
           "version": "1.0.19",
-          "date": "Sun 2026-12-27 2:18 AM IST (UTC+02:00)",
+          "date": "2026-12-27T00:18:00Z",
           "localizedDescription": "Niggun 2026.12.27.2: import your playlists (Library → My Playlists → Import), profile pictures, sign in with a code from email, 15+ character passwords, artist Albums row, Library See All, in-app update message; followed-shows row removed from Home.",
           "downloadURL": "https://github.com/adminsh774/niggun-ios/releases/download/v1.0.19/Niggun.ipa",
           "size": 621542
