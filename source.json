@@ -15,6 +15,13 @@
       "iconURL": "https://play.sh774.uk/icon-512.png",
       "versions": [
         {
+          "version": "1.0.21",
+          "date": "2026-12-27T07:55:00Z",
+          "localizedDescription": "Niggun 2026.12.27.5: on small screens the picture in the full player shrinks to fit and no longer covers the station or song name.",
+          "downloadURL": "https://github.com/adminsh774/niggun-ios/releases/download/v1.0.21/Niggun.ipa",
+          "size": 626570
+        },
+        {
           "version": "1.0.20",
           "date": "2026-12-27T07:06:00Z",
           "localizedDescription": "Niggun 2026.12.27.4: video plays in the app; full screen when installed with SideStore; opening the app no longer stops other music; resumes after a call; song share menu: Share Song + Share from (time); dark blob at the top of the screen removed.",
