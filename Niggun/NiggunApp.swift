@@ -201,6 +201,9 @@ final class NativePlayer: NSObject {
     func load(ch: String, seq: Int, url: String) {
         // Android JsBridge.load: niggun-yt needs a valid id; only http(s) otherwise; relay refused.
         // latest_version/Invidious/googlevideo URLs pass through to the player as-is (no re-resolve loop).
+        // play-bugs (2026.12.27): stop the previous song before taking the new owner / number, so its "paused" does not
+        // reach the page as the new song's state (the play / pause button showed play while the new song played)
+        owner = ""; if player.rate > 0 { player.pause() }
         owner = ch; curSeq = seq; readySent = false; endedSent = false; ytRetryAt = nil; pendingSeek = -1; wantPlay = false; expectedDuration = 0
         debug("load " + url)
         if url.hasPrefix("niggun-yt:") {

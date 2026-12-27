@@ -56,7 +56,7 @@
     set: function (v) {
       v = v == null ? "" : String(v);
       this._src = v; this._ready = false; this._ended = false; this._dur = NaN; this._t = 0; this._tAt = Date.now();
-      var wasPlaying = !this._paused; this._paused = true;
+      var wasPlaying = !this._paused; this._paused = true; this._want = false;
       if (v && !/^data:/i.test(v)) this._seq = N.load(this._ch, abs(v));
       else if (this._seq) { N.stop(this._ch, this._seq); this._seq = 0; }
       if (wasPlaying) this._emit("pause");
@@ -93,12 +93,13 @@
   P.removeAttribute = function (k) { if (k === "src") this.src = ""; };
   P.play = function () {
     if (!this._native()) return Promise.resolve();
-    this._ended = false; this._tAt = Date.now();
+    this._ended = false; this._tAt = Date.now(); this._want = true;
     N.play(this._ch, this._seq);
     if (this._paused) { this._paused = false; this._emit("play"); }
     return Promise.resolve();
   };
   P.pause = function () {
+    this._want = false;
     if (this._native() && this._seq) N.pause(this._ch, this._seq);
     if (!this._paused) { this._t = this.currentTime; this._tAt = Date.now(); this._paused = true; this._emit("pause"); }
   };
@@ -116,11 +117,14 @@
         this._emit("timeupdate");
         break;
       case "playing":
-        this._tAt = Date.now();
+        this._tAt = Date.now(); this._want = true;
         if (this._paused) { this._paused = false; this._emit("play"); }
         this._emit("playing");
         break;
       case "paused":
+        // play-bugs (2026.12.27): while a song we asked to play is still loading, a "paused" is the previous song stopping
+        if (this._want && !this._ready) break;
+        this._want = false;
         if (!this._paused) { this._t = a >= 0 ? a / 1000 : this.currentTime; this._tAt = Date.now(); this._paused = true; this._emit("pause"); }
         break;
       case "waiting": this._emit("waiting"); break;
