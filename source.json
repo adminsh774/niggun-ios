@@ -15,6 +15,13 @@
       "iconURL": "https://play.sh774.uk/icon-512.png",
       "versions": [
         {
+          "version": "1.0.19",
+          "date": "Sun 2026-12-27 2:18 AM IST (UTC+02:00)",
+          "localizedDescription": "Niggun 2026.12.27.2: import your playlists (Library → My Playlists → Import), profile pictures, sign in with a code from email, 15+ character passwords, artist Albums row, Library See All, in-app update message; followed-shows row removed from Home.",
+          "downloadURL": "https://github.com/adminsh774/niggun-ios/releases/download/v1.0.19/Niggun.ipa",
+          "size": 621542
+        },
+        {
           "version": "1.0.17",
           "date": "2026-12-22T13:26:14Z",
           "localizedDescription": "Debug overlay removed; square artwork without black bars; music next/previous, podcasts keep -15/+30.",
