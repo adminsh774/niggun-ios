@@ -12,7 +12,9 @@ assert(swift.includes('isRelayAudio') && swift.includes('emit("error", 9001'), '
 assert(swift.includes('VISIONOS') && swift.includes('IOS_PRODUCER') && !swift.includes('ANDROID_VR'), 'Swift clients = Android BUILT_IN only');
 assert(swift.includes('timeoutInterval = 10') && swift.includes('timeoutInterval = 4'), 'Swift timeouts match Android');
 assert(swift.includes('wantPlay = false; expectedDuration'), 'load does not autoplay (Android playWhenReady=false)');
-assert(swift.includes('1.0.19'), 'version 1.0.19');
+const ver = (fs.readFileSync('project.yml', 'utf8').match(/CFBundleShortVersionString: "([\d.]+)"/) || [])[1];
+assert(!!ver && swift.includes('CFBundleShortVersionString'), 'version ' + ver + ' read from Info.plist (project.yml)');
+assert(/isMainFrame/.test(swift) && !/u\.contains\("youtube\.com"\)/.test(swift), 'video iframe (subframe) not blocked');
 assert(swift.includes('BUNDLED patched web UI first'), 'bundled patched web UI loads first (Android parity)');
 assert(swift.includes('WKURLSchemeHandler') && swift.includes('niggun-app://app/index.html') && swift.includes('setURLSchemeHandler'), 'bundled web served via niggun-app scheme handler');
 assert(!swift.includes('loadFileURL'), 'no loadFileURL first-load (blank under file://)');

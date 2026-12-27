@@ -7,6 +7,11 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+      - name: Read version (1.0.20 - project.yml is the only place the version is written)
+        run: |
+          echo "VERSION=$(grep -m1 'CFBundleShortVersionString' project.yml | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')" >> "$GITHUB_ENV"
+          echo "BUILDNO=$(grep -m1 'CFBundleVersion:' project.yml | grep -oE '[0-9]+')" >> "$GITHUB_ENV"
+          echo "WEBVER=$(curl -fsSL https://play.sh774.uk/app.js | grep -oE 'APP_VERSION = "[^"]+' | cut -d'"' -f2)" >> "$GITHUB_ENV"
       - name: Install XcodeGenand generate appicons
         run: brew install xcodegen && cd Niggun/*.xcassets/*.appiconset && for s in 120 180 1024; do sips -z $s $s icon-512.png --out icon-$s.png; done && perl -pi -e's/512/120/;s/512/180/;s/512/1024/' Contents.json
       - name: Bundle web UI locally
@@ -19,6 +24,8 @@ jobs:
           perl -pi -e 's{"/(radio-|icon-|artists24)}{"$1}g; s{(\.(?:js|json|css|webmanifest))\?v=[^"\x27]*}{$1}g' app.js
           perl -pi -e 's{(\.(?:js|json|css|webmanifest))\?v=[^"\x27]*}{$1}g' icons.js queue.js account.js i18n.js desktop.js kbnav.js f10-*.js pwcheck.js import-parse.js import-norm.js # 1.0.18: one URL per module (i18n loaded once)
           perl -pi -e 's{"/}{"}g' manifest.webmanifest
+          # 1.0.20: every module a bundled file imports must be in the list above (a missing one = blank app)
+          for m in $(grep -ohE '(from|import\()\s*"\./[A-Za-z0-9_.-]+\.js' *.js | grep -oE '[A-Za-z0-9_.-]+\.js' | sort -u); do test -s "$m" || { echo "MISSING bundled module: $m (add it to the list)"; exit 1; }; done
           cd ../..
           perl -0777 -pi -e 's{\A}{const _f=window.fetch;window.fetch=(u,o)=>_f(typeof u==="string"&&u.startsWith("/api/")?"https://play.sh774.uk"+u:u,o);\n}' Niggun/web/app.js
           grep -q 'play.sh774.uk' Niggun/NiggunApp.swift
@@ -52,7 +59,7 @@ jobs:
           unzip -p Niggun.ipa Payload/Niggun.app/web/app.js | grep -q 'window.fetch'
           unzip -p Niggun.ipa Payload/Niggun.app/Info.plist > /tmp/Niggun-Info.plist
           plutil -p /tmp/Niggun-Info.plist
-          test "$(plutil -extract CFBundleShortVersionString raw /tmp/Niggun-Info.plist)" = "1.0.19" && test "$(plutil -extract CFBundleVersion raw /tmp/Niggun-Info.plist)" = "19" && node scripts/verify_direct.js && curl -fsS https://play.sh774.uk/api/appcfg >/dev/null && curl -fsS 'https://play.sh774.uk/api/channels?v=3' >/dev/null && curl -fsS https://play.sh774.uk/api/playlists >/dev/null && echo IPA_SIZE=$(stat -f%z Niggun.ipa)
+          test "$(plutil -extract CFBundleShortVersionString raw /tmp/Niggun-Info.plist)" = "$VERSION" && test "$(plutil -extract CFBundleVersion raw /tmp/Niggun-Info.plist)" = "$BUILDNO" && plutil -extract UILaunchScreen xml1 -o - /tmp/Niggun-Info.plist >/dev/null && node scripts/verify_direct.js && curl -fsS https://play.sh774.uk/api/appcfg >/dev/null && curl -fsS 'https://play.sh774.uk/api/channels?v=3' >/dev/null && curl -fsS https://play.sh774.uk/api/playlists >/dev/null && echo IPA_SIZE=$(stat -f%z Niggun.ipa)
       - uses: actions/upload-artifact@v4
         with:
           name: Niggun-ipa
@@ -60,4 +67,4 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create v1.0.19 Niggun.ipa --title "Niggun iOS v1.0.19" --notes "Unsigned IPA for sideloading. Web 2026.12.27.2." || gh release upload v1.0.19 Niggun.ipa --clobber
+        run: gh release create "v$VERSION" Niggun.ipa --title "Niggun iOS v$VERSION" --notes "Unsigned IPA for sideloading. Web $WEBVER." || gh release upload "v$VERSION" Niggun.ipa --clobber

@@ -6,8 +6,9 @@ import MediaPlayer
 @main
 struct NiggunApp: App {
     init() {
+        // 1.0.20: category only; the session is activated when Niggun starts playing (launching the app
+        // no longer stops music playing in another app)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        try? AVAudioSession.sharedInstance().setActive(true)
     }
     var body: some Scene { WindowGroup { ContentView().onOpenURL { _ in NotificationCenter.default.post(name: Notification.Name("NiggunOpenPlayer"), object: nil) } } }
 }
@@ -166,7 +167,15 @@ final class NativePlayer: NSObject {
             self.updateNowPlaying()
         }
         setupRemoteCommands()
+        // 1.0.20: after a phone call / Siri / alarm, resume if Niggun was playing and iOS says it may
+        NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
+            guard let self, let info = n.userInfo, let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+            let opts = AVAudioSession.InterruptionOptions(rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            if opts.contains(.shouldResume), self.wantPlay, self.player.currentItem != nil { self.activate(); self.player.play() }
+        }
     }
+    func activate() { try? AVAudioSession.sharedInstance().setActive(true) }
 
     private func posMs() -> Int64 { Int64(player.currentTime().seconds * 1000) } // 1.0.17: AVPlayer position is real-time; only duration is doubled
     private func durMs() -> Int64 {
@@ -223,7 +232,7 @@ final class NativePlayer: NSObject {
                 let start = pos >= 0 ? pos : max(0, self.pendingSeek)
                 self.pendingSeek = -1
                 self.setItem(u, ua: r.ua, start: start)
-                if let play { self.wantPlay = play }; if self.wantPlay { self.player.play() }
+                if let play { self.wantPlay = play }; if self.wantPlay { self.activate(); self.player.play() }
             }
         }
     }
@@ -264,7 +273,7 @@ final class NativePlayer: NSObject {
     private func mine(_ ch: String, _ seq: Int) -> Bool { ch == owner && seq == curSeq }
     func play(ch: String, seq: Int) { guard mine(ch, seq) else { return }; wantPlay = true; debug("play item=" + String(player.currentItem != nil))
         if let d = player.currentItem?.duration.seconds, d.isFinite, d > 0, player.currentTime().seconds >= d - 0.5 { player.seek(to: .zero) }
-        player.play() }
+        activate(); player.play() }
     func pause(ch: String, seq: Int) { guard mine(ch, seq) else { return }; wantPlay = false; player.pause() }
     func seek(ch: String, seq: Int, ms: Double) {
         guard mine(ch, seq) else { return }
@@ -301,11 +310,12 @@ final class NativePlayer: NSObject {
     func setSkipMode(_ on: Bool) { let c = MPRemoteCommandCenter.shared(); c.skipForwardCommand.isEnabled = on; c.skipBackwardCommand.isEnabled = on; c.nextTrackCommand.isEnabled = !on; c.previousTrackCommand.isEnabled = !on }
     private func setupRemoteCommands() {
         let c = MPRemoteCommandCenter.shared()
-        c.playCommand.addTarget { [weak self] _ in self?.player.play(); return .success }
-        c.pauseCommand.addTarget { [weak self] _ in self?.player.pause(); return .success }
+        // 1.0.20: lock-screen play/pause keep wantPlay in step (a later ready/interruption no longer undoes them)
+        c.playCommand.addTarget { [weak self] _ in self?.wantPlay = true; self?.activate(); self?.player.play(); return .success }
+        c.pauseCommand.addTarget { [weak self] _ in self?.wantPlay = false; self?.player.pause(); return .success }
         c.togglePlayPauseCommand.addTarget { [weak self] _ in
             guard let self else { return .commandFailed }
-            self.player.rate > 0 ? self.player.pause() : self.player.play(); return .success
+            if self.player.rate > 0 { self.wantPlay = false; self.player.pause() } else { self.wantPlay = true; self.activate(); self.player.play() }; return .success
         }
         c.nextTrackCommand.addTarget { [weak self] _ in self?.action("nexttrack"); return .success }
         c.previousTrackCommand.addTarget { [weak self] _ in self?.action("previoustrack"); return .success }
@@ -348,8 +358,13 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                 let text = [d["text"] as? String ?? "", d["url"] as? String ?? ""]
                     .filter { !$0.isEmpty }.joined(separator: "\n")
                 let vc = UIActivityViewController(activityItems: [text], applicationActivities: nil)
-                UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                    .first?.windows.first?.rootViewController?.present(vc, animated: true)
+                // 1.0.20: present from the topmost controller (a sheet already up made it a no-op) and anchor the
+                // popover (iPad crashes on an unanchored activity sheet)
+                let win = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .flatMap { $0.windows }.first { $0.isKeyWindow } ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.windows.first
+                var top = win?.rootViewController; while let p = top?.presentedViewController { top = p }
+                if let pop = vc.popoverPresentationController, let v = top?.view { pop.sourceView = v; pop.sourceRect = CGRect(x: v.bounds.midX, y: v.bounds.midY, width: 1, height: 1); pop.permittedArrowDirections = [] }
+                top?.present(vc, animated: true)
             case "openExternal":
                 if let u = URL(string: d["url"] as? String ?? "") { UIApplication.shared.open(u) }
             default: break
@@ -410,23 +425,47 @@ final class BundledWebSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
 }
 
-final class WebViewCoordinator: NSObject, WKNavigationDelegate { var didFallback = false; func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-    let u = navigationAction.request.url?.absoluteString.lowercased() ?? ""
-    if u.contains("youtube.com") || u.contains("youtu.be") { decisionHandler(.cancel); return }
-    decisionHandler(.allow)
+final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    var didFallback = false
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        // 1.0.20 (video fix): only a YouTube PAGE replacing the app is blocked. Before, every navigation containing
+        // "youtube.com" was cancelled, including the video player's own iframe, so Video never loaded in the app.
+        let host = navigationAction.request.url?.host?.lowercased() ?? ""
+        let isYT = host == "youtube.com" || host.hasSuffix(".youtube.com") || host == "youtu.be"
+        let isMain = navigationAction.targetFrame?.isMainFrame ?? true
+        if isYT && isMain { decisionHandler(.cancel); return }
+        decisionHandler(.allow)
+    }
+    // 1.0.20: links that open a new window (target=_blank: Terms/Privacy, a show's page) did nothing; open them in Safari
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let u = navigationAction.request.url, ["http", "https", "mailto", "tel"].contains(u.scheme?.lowercased() ?? "") { UIApplication.shared.open(u) }
+        return nil
+    }
+    // 1.0.20: a cancelled or interrupted load (blocked link, a newer navigation) is not a failure; before, it reloaded the app
+    private func ignorable(_ error: Error) -> Bool {
+        let e = error as NSError
+        return (e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled) || (e.domain == "WebKitErrorDomain" && e.code == 102)
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { if !ignorable(error) { fallback(webView) } }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { if !ignorable(error) { fallback(webView) } }
+    // 1.0.20: if the web content process dies (memory pressure in the background), reload instead of a blank screen
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.load(URLRequest(url: URL(string: "niggun-app://app/index.html")!)) }
+    func fallback(_ webView: WKWebView) { if didFallback { return }; didFallback = true; webView.load(URLRequest(url: URL(string: "niggun-app://app/index.html")!)) }
 }
-func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fallback(webView) }; func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fallback(webView) }; func fallback(_ webView: WKWebView) { if didFallback { return }; didFallback = true; webView.load(URLRequest(url: URL(string: "niggun-app://app/index.html")!)) } }; struct WebView: UIViewRepresentable { func makeCoordinator() -> WebViewCoordinator { WebViewCoordinator() }
+
+struct WebView: UIViewRepresentable { func makeCoordinator() -> WebViewCoordinator { WebViewCoordinator() }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(BundledWebSchemeHandler(), forURLScheme: BundledWebSchemeHandler.scheme)
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
+        let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" // 1.0.20: one source of truth (project.yml)
         let shim = """
         window.__niggunSeq = 0;
         try { Object.defineProperty(navigator, "serviceWorker", { value: undefined, configurable: true }); } catch (e) {}
         window.NiggunNative = {
           apiBase: function(){ return "https://play.sh774.uk"; },
-          version: function(){ return "1.0.19"; } /* 1.0.19: web bundle = Niggun 2026.12.27.2 */,
+          version: function(){ return "\(appVersion)"; } /* 1.0.20: from Info.plist (1.0.20 = web 2026.12.27.4) */,
           platform: function(){ return "ios"; } /* 1.0.19: in-app update check (/api/app-version) */,
           ytDirect: function(){ return true; },
           load: function(ch, url){ var s = ++window.__niggunSeq;
@@ -454,6 +493,7 @@ func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNa
         config.userContentController.add(Bridge(), name: "niggun")
         let view = WKWebView(frame: .zero, configuration: config)
 view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
 NotificationCenter.default.addObserver(forName: Notification.Name("NiggunOpenPlayer"), object: nil, queue: .main) { [weak view] _ in view?.evaluateJavaScript("window.__niggunOpenPlayer&&window.__niggunOpenPlayer()") }
 NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak view] _ in view?.evaluateJavaScript("setTimeout(function(){window.__niggunOpenPlayer&&window.__niggunOpenPlayer()},80)") }
         view.allowsBackForwardNavigationGestures = true
