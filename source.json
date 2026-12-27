@@ -15,6 +15,13 @@
       "iconURL": "https://play.sh774.uk/icon-512.png",
       "versions": [
         {
+          "version": "1.0.22",
+          "date": "2026-12-27T08:57:25Z",
+          "localizedDescription": "Niggun 2026.12.27.6: announcements can offer \"Remind me later\" and \"I already voted\" buttons, and can have a separate Hebrew text.",
+          "downloadURL": "https://github.com/adminsh774/niggun-ios/releases/download/v1.0.22/Niggun.ipa",
+          "size": 627130
+        },
+        {
           "version": "1.0.21",
           "date": "2026-12-27T07:55:00Z",
           "localizedDescription": "Niggun 2026.12.27.5: on small screens the picture in the full player shrinks to fit and no longer covers the station or song name.",
