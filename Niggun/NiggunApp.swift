@@ -426,7 +426,7 @@ func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNa
         try { Object.defineProperty(navigator, "serviceWorker", { value: undefined, configurable: true }); } catch (e) {}
         window.NiggunNative = {
           apiBase: function(){ return "https://play.sh774.uk"; },
-          version: function(){ return "1.0.19"; } /* 1.0.19: web bundle = Niggun 2026.12.27 */,
+          version: function(){ return "1.0.19"; } /* 1.0.19: web bundle = Niggun 2026.12.27.2 */,
           platform: function(){ return "ios"; } /* 1.0.19: in-app update check (/api/app-version) */,
           ytDirect: function(){ return true; },
           load: function(ch, url){ var s = ++window.__niggunSeq;
