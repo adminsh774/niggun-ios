@@ -19,10 +19,10 @@ jobs:
           set -euo pipefail
           mkdir -p Niggun/web
           cd Niggun/web
-          for f in index.html app.js styles.css small.css desktop.css desktop.js kbnav.js f10-progress.js f10-mix.js f10-lock.js f10-pods.js f10-profiles.js f10-auto.js f10-avatars.js pwcheck.js f10-import.js import-parse.js import-norm.js icon.svg icon-180.png icon-192.png icon-512.png manifest.webmanifest artists24.json icons.js queue.js account.js i18n.js radio-jms.webp radio-chabad.webp radio-kolplay.webp radio-kcm.webp radio-nsn.webp qr.js shiru-popup-banner.jpg; do curl -fsSL "https://play.sh774.uk/$f" -o "$f"; done
+          for f in index.html app.js styles.css small.css desktop.css desktop.js kbnav.js f10-progress.js f10-mix.js f10-lock.js f10-pods.js f10-profiles.js f10-auto.js f10-avatars.js pwcheck.js f10-import.js import-parse.js import-norm.js icon.svg icon-180.png icon-192.png icon-512.png manifest.webmanifest artists24.json icons.js queue.js account.js i18n.js radio-jms.webp radio-chabad.webp radio-kolplay.webp radio-kcm.webp radio-nsn.webp qr.js shiru-popup-banner.jpg family-pl.js f6-recap.js f6-alerts.js; do curl -fsSL "https://play.sh774.uk/$f" -o "$f"; done
           perl -pi -e 's{https://play\.sh774\.uk/}{}g; s{(href|src)="/([^"]+?)"}{$1="$2"}g; s{(\.(?:css|js|json|webmanifest|png|svg))\?v=[^"\x27 ]*}{$1}g' index.html
           perl -pi -e 's{"/(radio-|icon-|artists24)}{"$1}g; s{(\.(?:js|json|css|webmanifest))\?v=[^"\x27]*}{$1}g' app.js
-          perl -pi -e 's{(\.(?:js|json|css|webmanifest))\?v=[^"\x27]*}{$1}g' icons.js queue.js account.js i18n.js desktop.js kbnav.js f10-*.js pwcheck.js import-parse.js import-norm.js # 1.0.18: one URL per module (i18n loaded once)
+          perl -pi -e 's{(\.(?:js|json|css|webmanifest))\?v=[^"\x27]*}{$1}g' icons.js queue.js account.js i18n.js desktop.js kbnav.js f10-*.js f6-*.js family-pl.js pwcheck.js import-parse.js import-norm.js # 1.0.18: one URL per module (i18n loaded once)
           perl -pi -e 's{"/}{"}g' manifest.webmanifest
           # 1.0.20: every module a bundled file imports must be in the list above (a missing one = blank app)
           for m in $(grep -ohE '(from|import\()\s*"\./[A-Za-z0-9_.-]+\.js' *.js | grep -oE '[A-Za-z0-9_.-]+\.js' | sort -u); do test -s "$m" || { echo "MISSING bundled module: $m (add it to the list)"; exit 1; }; done
