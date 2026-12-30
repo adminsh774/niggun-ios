@@ -13,14 +13,14 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "1.0.25"
-        CURRENT_PROJECT_VERSION: "25"
+        MARKETING_VERSION: "1.0.26"
+        CURRENT_PROJECT_VERSION: "26"
         CODE_SIGNING_ALLOWED: NO
     info:
       path: Niggun/Info.plist
       properties:
-        CFBundleShortVersionString: "1.0.25"
-        CFBundleVersion: "25"
+        CFBundleShortVersionString: "1.0.26"
+        CFBundleVersion: "26"
         UILaunchScreen: {} # 1.0.20: a launch screen entry, so iOS runs the app full screen (without one it uses the old letterboxed compatibility mode)
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
