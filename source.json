@@ -15,6 +15,13 @@
       "iconURL": "https://play.sh774.uk/icon-512.png",
       "versions": [
         {
+          "version": "1.0.26",
+          "date": "2026-12-30T10:24:58Z",
+          "localizedDescription": "Niggun 2026.12.30: songs keep playing one after another on a locked iPhone more reliably, reporting a song needs a free account, and other fixes.",
+          "downloadURL": "https://github.com/adminsh774/niggun-ios/releases/download/v1.0.26/Niggun.ipa",
+          "size": 718272
+        },
+        {
           "version": "1.0.25",
           "date": "2026-12-29T00:32:00+02:00",
           "localizedDescription": "Niggun 2026.12.28.3: For you, Simcha sets, Family playlists, Your year in Niggun, the parsha and Yom Tov shelf, new release alerts, and a one-tap clear button in search.",
